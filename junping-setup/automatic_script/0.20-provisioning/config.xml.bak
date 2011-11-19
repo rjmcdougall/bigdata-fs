@@ -1,0 +1,21 @@
+<cluster>
+	<name>hadoopCluster</name>
+     <userName>root</userName>
+	 <password>ca$hc0w</password>
+     <dataCenter>vCloud Evoluation Site</dataCenter>
+	<port>https://10.117.8.196/sdk/vimService</port>
+	<templates>
+		<template>
+			<name>masterNode</name>
+			<url>cluster_template</url>
+			<guestUserName>root</guestUserName>
+			<guestPassword>111111</guestPassword>
+			<hadoop_path>/home/hadoop</hadoop_path>
+		</template>
+		<template>
+			<name>slaveNode</name>
+			<url>/vdc/vm/templates/slave1</url>
+		</template>
+	</templates>
+	<name_template>hadoop</name_template>
+</cluster>

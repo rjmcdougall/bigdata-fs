@@ -1,0 +1,17 @@
+<cluster>
+    <name>hadoopCluster</name>
+    <vc_url>https://10.117.8.191/sdk/vimService</vc_url>
+    <userName>Administrator</userName>
+    <password>ca$hc0w</password>
+    <dataCenter>vCloud Evoluation Site</dataCenter>
+    <templates>
+        <template>
+            <name>apacheHadoopNode</name>
+	    <url>hadoop_0.20.203_template</url>
+	    <guestUserName>root</guestUserName>
+	    <guestPassword>ca$hc0w</guestPassword>
+	    <hadoop_path>/root/hadoop-0.20.2</hadoop_path>
+	</template>
+    </templates>
+    <name_template>hadoop</name_template>
+</cluster>

@@ -1,0 +1,54 @@
+8
+
+dir
+34
+svn://10.117.4.25/vhadoop-scripts/trunk/perl-samples
+svn://10.117.4.25/vhadoop-scripts
+
+
+
+2010-03-25T10:34:08.908143Z
+16
+huafeng
+
+
+svn:special svn:externals svn:needs-lock
+
+
+
+
+
+
+
+
+
+
+
+1eb4af16-e4cd-421c-a4d5-cb7f7b60a89d
+
+testXML.pl
+file
+
+
+
+
+2010-03-26T02:49:52.000000Z
+65f7e18755dae78376bc740ff281fa30
+2010-03-25T10:34:08.908143Z
+16
+huafeng
+has-props
+
+test_Config_XML.pl
+file
+
+
+
+
+2010-03-26T02:49:52.000000Z
+1f3eef1568862a50a4f2342d1665d925
+2010-03-25T10:34:08.908143Z
+16
+huafeng
+has-props
+
