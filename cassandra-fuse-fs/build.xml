@@ -1,0 +1,107 @@
+<?xml version="1.0"?>
+
+<project name="cfs" basedir="." default="run">
+	<property name="build.dir" location="build"/>
+	<property name="src.dir" location="src/java"/>
+	<property name="dist.dir" location="dist"/>
+	<property name="basedir" value="."/>
+	<property name="build.src" value="${basedir}/src"/>
+	<property name="build.src.java" value="${basedir}/src/java"/>
+	<property name="build.src.gen-java" value="${basedir}/src/gen-java"/>
+	<property name="build.lib" value="${basedir}/lib"/>
+	<property name="build.dir" value="${basedir}/build"/>
+	<property name="build.dir.lib" value="${basedir}/build/lib"/>
+	<property name="build.test.dir" value="${build.dir}/test"/>
+	<property name="build.classes" value="${build.dir}/classes"/>
+	<property name="build.classes.main" value="${build.classes}/main"/>
+	<property name="build.classes.thrift" value="${build.classes}/thrift"/>
+	<property name="javadoc.dir" value="${build.dir}/javadoc"/>
+	<property name="interface.dir" value="${basedir}/interface"/>
+	<property name="interface.thrift.dir" value="${interface.dir}/thrift"/>
+	<property name="interface.thrift.gen-java" value="${interface.thrift.dir}/gen-java"/>
+
+	<path id="project.class.path">
+
+		<fileset dir="lib">
+			<include name="*.jar"/>
+		</fileset>
+	</path>
+
+	<path id="cassandra.classpath">
+		<pathelement location="${cobertura.classes.dir}"/>
+		<pathelement location="${build.classes}" />
+		<fileset dir="${build.dir.lib}">
+			<include name="**/*.jar" />
+		</fileset>
+		<fileset dir="${build.lib}">
+			<include name="**/*.jar" />
+		</fileset>
+	</path>
+
+
+
+
+	<!--
+	Generate thrift code.  We have targets to build java because
+	Cassandra depends on it, and python because that is what the system
+	tests run.
+	-->
+	<target name="gen-thrift-java"  description="Generate Thrift Java artifacts">
+		<echo>Generating Thrift Java code from ${basedir}/interface/cassandra.thrift ....</echo>
+		<exec executable="thrift" dir="${basedir}/interface" failonerror="true">
+			<arg line="--gen java:hashcode -verbose" />
+			<arg line="-I ${basedir}/interface" />
+			<arg line="-o ${interface.thrift.dir}" />
+			<arg line="cassandra.thrift" />
+		</exec>
+		<echo>Generating Thrift Java code from ${basedir}/interface/brisk.thrift ....</echo>
+		<exec executable="thrift" dir="${basedir}/interface" failonerror="true">
+			<arg line="--gen java:hashcode -verbose" />
+			<arg line="-I ${basedir}/interface" />
+			<arg line="-o ${interface.thrift.dir}" />
+			<arg line="brisk.thrift" />
+		</exec>
+	</target>
+
+
+	<target name="compile">
+		<mkdir dir="${build.dir}"/>
+		<mkdir dir="${build.classes}"/>
+		<mkdir dir="${build.dir.lib}"/>
+
+		<javac verbose="true" srcdir="${src.dir}" destdir="${build.dir}" debug="true" optimize="false" deprecation="true">
+			<classpath refid="project.class.path"/>
+		</javac>
+
+<!--
+		<javac verbose="true" debug="true" debuglevel="${debuglevel}"
+			destdir="${build.classes}" includeantruntime="false">
+			<src path="${interface.thrift.dir}/gen-java"/>
+			<classpath refid="cassandra.classpath"/>
+		</javac>
+                -->
+
+	</target>
+
+	<target name="jar" depends="clean, compile">
+		<mkdir dir="${dist.dir}"/>
+		<jar destfile="${dist.dir}/build/cfs.jar">
+			<zipfileset dir="${build.dir}">
+				<include name="com/remark/**/*.class"/>
+			</zipfileset>
+			<zipgroupfileset dir="lib" includes="*.jar"/>
+			<manifest>
+				<attribute name="Main-Class" value="com.remark.application.photo.Gallery2SmugMug"/>
+			</manifest>
+		</jar>
+	</target>
+
+	<target name="run" depends="jar">
+		<java jar="${dist.dir}/cfs.jar" fork="true"/>
+	</target>
+
+	<target name="clean" description="Clean all build products.">
+		<delete dir="${build.dir}"/>
+		<delete dir="${dist.dir}"/>
+	</target>
+</project>
