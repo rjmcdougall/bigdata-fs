@@ -51,7 +51,6 @@ public class CassandraFuse implements Filesystem3
         private String keyspace = "Keyspace1";
 	private int count;
         private CassandraFileSystemThriftStore store;
-        ByteBuffer crap;
 
         private URI                           uri;
         private Path                          workingDir;
@@ -59,8 +58,6 @@ public class CassandraFuse implements Filesystem3
         private long                          blockSize = 64 * 1024 * 1024;
         // Just one output stream per file path
         private Map<ByteBuffer, CassandraOutputStream> CassandraOutputStreams = new HashMap<ByteBuffer, CassandraOutputStream>();
-        // Multiple readers, One input stream per fd
-        //private Stream<CassandraInputStream> CassandraInputStreams = new List<CassandraInputStream>();
 
         public CassandraFuse()
         {
@@ -77,7 +74,6 @@ public class CassandraFuse implements Filesystem3
                         e.printStackTrace();
                 }
                 System.out.println("main, done connecting to cassandra");
-                crap = ByteBuffer.allocate(1024*1024);
         }
 
         public int getattr(String path, FuseGetattrSetter getattrSetter) throws FuseException
@@ -99,33 +95,19 @@ public class CassandraFuse implements Filesystem3
                                         0);
                         return 0;
                 }
-                if (path.equals("/foo"))
-                {
-                        getattrSetter.set(2, //inode
-                                        FuseFtypeConstants.TYPE_FILE | 0777, 
-                                        2,
-                                        0,
-                                        0,
-                                        0,
-                                        1000000000,
-                                        1,
-                                        0,
-                                        0,
-                                        0);
-                        return 0;
-                }
                 Path f = new Path(path);
                 System.out.println("getattr: URI " + f.toUri().getPath());
                 Path absolutePath = makeAbsolute(f);
+                // If an inode is created and now in "open for writing" state, just return
                 if (CassandraOutputStreams.containsKey(store.getPathKey(absolutePath)))
                 {
-                        getattrSetter.set(9, //inode
+                        getattrSetter.set(9, //need to automatically generate unique inode no's
                                         FuseFtypeConstants.TYPE_FILE | 0777, 
                                         2,
                                         0,
                                         0,
                                         0,
-                                        1000000000,
+                                        0,
                                         1,
                                         0,
                                         0,
@@ -140,12 +122,11 @@ public class CassandraFuse implements Filesystem3
                         if (inode == null)
                         {
                                 System.out.println("getattr: inode is null");
-                                //logger.warn("No inode found for: " + f);
                                 return Errno.ENOENT;
                         }
                         if (inode.isFile())
                         {
-                                getattrSetter.set(3, //inode
+                                getattrSetter.set(3, //need to automatically generate unique inode no's
                                                 FuseFtypeConstants.TYPE_FILE | 0777, 
                                                 2,
                                                 0,
@@ -160,7 +141,7 @@ public class CassandraFuse implements Filesystem3
                         }
                         if (inode.isDirectory())
                         {
-                                getattrSetter.set(4, //inode
+                                getattrSetter.set(4, //need to automatically generate unique inode no's
                                                 FuseFtypeConstants.TYPE_DIR | 0777, 
                                                 2,
                                                 0,
@@ -245,6 +226,7 @@ public class CassandraFuse implements Filesystem3
                 public void progress() { }
         }
 
+        // Main entry point for creating a new file
         public int mknod(String path, int mode, int rdev) throws FuseException
         {
                 System.out.println("mknod " + path);
@@ -262,6 +244,7 @@ public class CassandraFuse implements Filesystem3
                         {
                                 if (overwrite)
                                 {
+                                        //TBD: Implement delete
                                         //delete(file);
                                 }
                                 else
@@ -295,7 +278,24 @@ public class CassandraFuse implements Filesystem3
         }
 
 
-        // Helper
+        public int mkdir(String path, int mode) throws FuseException
+        {
+                System.out.println("mkdir: " + path);
+                Path p = new Path(path);
+                System.out.println("mkdir: URI " + p.toUri().getPath());
+                try
+                {
+                        cfs_mkdirs(p, new FsPermission(mode));
+                }
+                catch (Exception e)
+                {
+                        e.printStackTrace();
+                }
+                return 0;
+        }
+
+
+        // Recursively make directories
         public boolean cfs_mkdirs(Path path, FsPermission permission) throws IOException
         {
                 System.out.println("cfs_mkdirs: " + path.getName() + path.getParent());
@@ -317,22 +317,8 @@ public class CassandraFuse implements Filesystem3
 
         }
 
-        public int mkdir(String path, int mode) throws FuseException
-        {
-                System.out.println("mkdir: " + path);
-                Path p = new Path(path);
-                System.out.println("mkdir: URI " + p.toUri().getPath());
-                try
-                {
-                        cfs_mkdirs(p, new FsPermission(mode));
-                }
-                catch (Exception e)
-                {
-                        e.printStackTrace();
-                }
-                return 0;
-        }
 
+        // Make a single dir
         private boolean cfs_mkdir(Path path, FsPermission permission) throws IOException
         {
                 System.out.println("cfs_mkdir: " + path.getName() + path.getParent());
@@ -401,6 +387,7 @@ public class CassandraFuse implements Filesystem3
         private static final int BLOCK_SIZE = 512;
         private static final int NAME_LENGTH = 1024;
 
+        // Not tested  yet
         public int statfs(FuseStatfsSetter statfsSetter) throws FuseException
         {
                 System.out.println("statfs called");
@@ -419,6 +406,7 @@ public class CassandraFuse implements Filesystem3
         }
 
         // if open returns a filehandle by calling FuseOpenSetter.setFh() method, it will be passed to every method that supports 'fh' argument
+        // Supporting immutable only, open either returns the writable fh from create/mknod, or a new fd for reading
         public int open(String path, int flags, FuseOpenSetter openSetter) throws FuseException
         {
                 System.out.println("open " + path + " flags " + flags + " WR " + O_WRONLY + " RD " + O_RDWR);
@@ -527,6 +515,7 @@ public class CassandraFuse implements Filesystem3
 
                 return 0;
         }
+
         //
         // called on every filehandle close, fh is filehandle passed from open
         public int flush(String path, Object fh) throws FuseException
@@ -557,6 +546,7 @@ public class CassandraFuse implements Filesystem3
 
                 return 0;
         }
+
         //
         // Synchronize file contents, fh is filehandle passed from open,
         // isDatasync indicates that only the user data should be flushed, not the meta data
