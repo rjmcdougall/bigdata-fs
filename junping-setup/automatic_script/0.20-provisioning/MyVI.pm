@@ -1014,7 +1014,7 @@ sub deploy {
     		my $host_vm_views = Vim::get_views(mo_ref_array=>$host_view->vm);
         	my $netMgr = Vim::get_view(mo_ref => $host_view->configManager->networkSystem);
         	my @physicalNicHintInfo = $netMgr->QueryNetworkHint();
-        	my $rack_name;
+        	my $rack_name = "default-rack";
         	foreach (@physicalNicHintInfo){
             		foreach ( @{$_} ){
             		my $device = $_->device;
