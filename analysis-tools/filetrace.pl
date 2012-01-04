@@ -12,7 +12,7 @@ my %cumlat;
 sub checkoffsets
 {
         $fd = $_[0];
-        print "checking offset $fd, $lastoffsets{$fd} != $offsets{$fd}\n";
+#        print "checking offset $fd, $lastoffsets{$fd} != $offsets{$fd}\n";
         if ($lastoffsets{$fd} ne $offsets{$fd}) {
                 if ($cumbytes{$fd} gt 0) {
                         print "LOGICALIO,$cumbytes{$fd},$cumbytes{$fd},$logicalstart{$fd},$cumlat{$fd},$fd,$path1,,\n";
@@ -27,7 +27,13 @@ sub checkoffsets
         $lastoffsets{$fd} = $offsets{$fd} + $bytes;
 }
 
-open(TRACE, '/host/hadoop/incoming/io_datanode_teragen.log');
+my $filename = $ARGV[0];
+die "Usage: $0 <filename>\n"                     unless $filename;
+die "$0: $filename: No such file or directory\n" unless -e $filename;
+die "$0: $filename: Permission denied\n"         unless -r $filename;
+
+open(TRACE, $filename);
+
 @trace_lines=<TRACE>;
 
 print "syscall,size,bytes,offset,lat,fd1,path1,fd2,path2\n";
@@ -78,9 +84,9 @@ foreach my $line (@trace_lines) {
                         $path1 = $fds{$fd1};
                         print "$syscall,$size,$bytes,$offset,$lat,$fd1,$path1,$fd2,$path2\n";
                         checkoffsets($fd1);
-        print "offset $fd1: $offsets{$fd1}\n";
+#        print "offset $fd1: $offsets{$fd1}\n";
                         $offsets{$fd1} += $bytes;
-        print "offset $fd1: $offsets{$fd1}\n";
+#        print "offset $fd1: $offsets{$fd1}\n";
                 }
         }
 # 11264 lseek(59, 0, SEEK_CUR)            = 23343616  <0.000691>
