@@ -1,7 +1,7 @@
 <cluster>
      <name>hadoopCluster</name>
      <userName>Administrator</userName>
-     <password> </password>
+     <password>ca$hc0w</password>
      <dataCenter>vCloud Evoluation Site</dataCenter>
 	<port>https://10.117.8.53/sdk/vimService</port>
 	<templates>
@@ -9,7 +9,7 @@
 			<name>masterNode</name>
 			<url>template</url>
 			<guestUserName>root</guestUserName>
-			<guestPassword> </guestPassword>
+			<guestPassword>ca$hc0w</guestPassword>
 			<hadoop_path>/root/hadoop-0.20.2</hadoop_path>
 		</template>
 		<template>

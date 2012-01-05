@@ -1,0 +1,8 @@
+#!/usr/bin/expect --
+# This script for automatic confirm ssh connection
+# usage: ./confirm.exp host
+set host [lindex $argv 0]
+spawn ssh  $host
+expect "(yes/no)?"
+send "yes\r"
+expect eof
