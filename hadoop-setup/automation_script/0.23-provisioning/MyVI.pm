@@ -78,8 +78,8 @@ sub vix_popen {
 
 sub configure_ip {
     my ($self, $vm_name) = @_;
-    if ($main::vm_ip_map{$vm_name}){
-    	return $main::vm_ip_map{$vm_name};
+    if ($Common_Utility::vm_ip_map{$vm_name}){
+    	return $Common_Utility::vm_ip_map{$vm_name};
     }
     my $output = $self->vix_popen($vm_name, 'ifconfig eth0|tee');
     $output =~ /inet addr:([.0-9]+)/;
@@ -87,7 +87,7 @@ sub configure_ip {
     if (!$ip){
         die "Error: when configuring ip: Maybe eth0 does not starup.";
     }
-    $main::vm_ip_map{$vm_name} = $ip;
+    $Common_Utility::vm_ip_map{$vm_name} = $ip;
     return $ip;
 }
 
@@ -105,7 +105,6 @@ sub get_vmx_path {
 
 sub clone {
     my ($self, %args) = @_;
-    # print main::map_format(\%args);
 
     my ($vm_name_source, $vm_name_destination) = @args{"vm_name_source", "vm_name_destination"};
 
@@ -473,8 +472,8 @@ sub new {
 
 sub repr {
     my $self = shift;
-    my $attr = main::map_format($self);
-    my $vm_list = main::list_format($self->list_details());
+    my $attr = Common_Utility::map_format($self);
+    my $vm_list = Common_Utility::list_format($self->list_details());
     return $attr . "VM names\t Network IP\t   Role\n" . $vm_list
 }
 
@@ -581,12 +580,11 @@ sub resize {
     $self->{'num_vms'} = $request_num_vms;
     my $vm_names = $self->list();
     my $request_vm_names = gen_vm_names(base => $self->{'name_template'}, num_vms => $self->{'num_vms'});
-    # print "#Existed VMs:\n", main::list_format($vm_names), "#Requested VMs:\n", main::list_format($request_vm_names);
 
-    my $new_vms = main::list_sub($request_vm_names, $vm_names);
+    my $new_vms = Common_Utility::list_sub($request_vm_names, $vm_names);
     map {$self->vm_new($_)} @$new_vms;
 
-    my $del_vms = main::list_sub($vm_names, $request_vm_names);
+    my $del_vms = Common_Utility::list_sub($vm_names, $request_vm_names);
     map {$self->vm_del($_)} @$del_vms;
 }
 
@@ -606,9 +604,8 @@ sub fast_provision {
     #print ("\n\n\n\n\n\n");
 
     my $request_vm_names = gen_vm_names(base => $self->{'name_template'}, num_vms => $self->{'num_vms'});
-    # print "#Existed VMs:\n", main::list_format($vm_names), "#Requested VMs:\n", main::list_format($request_vm_names);
 
-    my $new_vms = main::list_sub($request_vm_names, $vm_names);
+    my $new_vms = Common_Utility::list_sub($request_vm_names, $vm_names);
     #my %vm_to_template_hash;
     # Get number of templates.
     my $template_length = @template_names;
@@ -624,7 +621,7 @@ sub fast_provision {
     
     #map {$self->vm_new($_)} @$new_vms;
 
-    my $del_vms = main::list_sub($vm_names, $request_vm_names);
+    my $del_vms = Common_Utility::list_sub($vm_names, $request_vm_names);
     map {$self->vm_del($_)} @$del_vms;
 }
 
@@ -1274,10 +1271,10 @@ sub new {
     bless $self, $class;
     $self->{'XML_file'} = $args;
 	
-	my $parser = XML::LibXML->new();
-	$self->{'doc'} = $parser->parse_file($args);
+    my $parser = XML::LibXML->new();
+    $self->{'doc'} = $parser->parse_file($args);
 
-	return $self;
+    return $self;
 }
 sub getOpt{
 	my ($self,$optName) = @_;
@@ -1303,7 +1300,7 @@ sub getOpt{
 1;
 ##################################################################################
 
-package main;
+package Common_Utility;
 
 sub map_format {
     my $hash = shift;
