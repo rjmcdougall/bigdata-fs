@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+
+<!-- Put site-specific property overrides in this file. -->
+<configuration>
+    <property>
+        <name>fs.default.name</name>
+        <value>hdfs://10.117.8.17:9000</value>
+        <final>true</final>
+    </property>
+    <property>
+        <name>topology.script.file.name</name>
+        <value>/root/rackmap.pl</value>
+        <description> The script name that should be invoked to resolve DNS names to
+        NetworkTopology names. Example: the script would take host.foo.bar as an
+        argument, and return /rack1 as the output.
+        </description>
+    </property>
+</configuration>

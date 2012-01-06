@@ -1,51 +1,27 @@
-Before start to setup a hadoop cluster, you should have multiple VM nodes with installation of OS (Linux is preferred) and JVM (Sun JDK is preferred).
-Then, you should get a hadoop release from http://www.apache.org/dyn/closer.cgi/hadoop/common/. Current stable release include 0.20.2, 0.20.203.0(latest). Download it and unpackage it to somewhere in you OS (for all node), let's saying $HADOOP_HOME.
-Next step, you should change configuration files under $/HADOOP_HOME/conf:
-"hadoop-env.sh", you should replace the comment of JAVA_HOME with  "export JAVA_HOME=/usr/local/jdk1.6" to point to your system JDK.
-
-"core-site.xml", where you put hdfs info and the place for rack-awareness script (optional here, but once set, the script must be exist or the cluster will be start failed). Below is an example:
-<configuration>
-    <property>
-        <name>fs.default.name</name>
-        <value>hdfs://10.117.8.113:9000</value>
-        <final>true</final>
-    </property>
-    <property>
-        <name>topology.script.file.name</name>
-        <value>/root/rackmap.pl</value>
-        <description> The script name that should be invoked to resolve DNS names to
-        NetworkTopology names. Example: the script would take host.foo.bar as an
-        argument, and return /rack1 as the output.
-        </description>
-    </property>
-</configuration>
-
-"hdfs-site.xml", where you put replica info. Below is an example:
-<?xml version="1.0"?>
-<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
-<!-- Put site-specific property overrides in this file. -->
-<configuration>
-    <property>
-        <name>dfs.replication</name>
-        <value>2</value>
-    </property>
-</configuration>
- 
-
-"mapred-site.xml", where you put JobTracker info. Below is an example:
-
+Please refer http://hadoop.apache.org/common/docs/r0.23.0/hadoop-yarn/hadoop-yarn-site/ClusterSetup.html to understand some configurations. However, it may not work if follow all instructions there. In that case, you can follow following steps to manually deploy a cluster with 0.23.0 release:
+1. refer 0.20.2 steps to setup nodes and get hadoop distro.
+2. Some configurations like core-site.xml, hdfs-site.xml, slaves ('masters' is omitted) can keep the same with 0.20.2x version. However, the mapred-site.xml is different, following is an example:
 <?xml version="1.0"?>
 <?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
 
 <!-- Put site-specific property overrides in this file. -->
 <configuration>
     <property>
-        <name>mapred.job.tracker</name>
-        <value>10.117.8.210:9001</value>
-        <final>true</final>
+        <name>mapreduce.framework.name</name>
+        <value>yarn</value>
     </property>
 </configuration>
 
-All above 4 files plus "masters" are necessary to Namenode/JobTracker/Datanode/TaskTracker, "slaves" is a must for NameNode/JobTracker, but optional for DataNode/TaskTracker which include IP info of nodes. With all these setup, the hadoop cluster should be ready to startup.
+3. Change yarn-env.sh (hadoop-env.sh is omitted) and add following lines under "export YARN_CONF_DIR=..."
 
-The advanced configuration for high-performance and security will be introduced later.
+export HADOOP_CONF_DIR=/root/hadoop-0.23.0/conf
+export HADOOP_COMMON_HOME=/root/hadoop-0.23.0
+export HADOOP_HDFS_HOME=/root/hadoop-0.23.0
+
+4. yarn-site.xml is a key configuration here which specified a lot info on RM, NM. Please see an example in sample configuration. Note: each slave node should have a different yarn-site.xml due to specified info with NM.
+
+5. All configuration files can be put either $HADOOP_HOME/conf or $HADOOP_HOME/etc/hadoop, the only requirement here is to keep consistency in starting daemons. If you are not sure on this, copying all configurations to both places can help you to work in most cases (a little tricky though).
+
+6. On Namenode, execute "$HADOOP_HOME/sbin/start-dfs.sh" to start HDFS, on ResourceManager, execute "$HADOOP_HOME/bin/start-all.sh" to start YARN.
+
+Note: if you start the YARN daemon with root, you may meet some error like: "-jvm" cannot recognized ..., if it happens, a temp workaround is to change $HADOOP_HOME/bin/yarn, find a line with "-jvm", comment this line and replace with the next branch line.  
