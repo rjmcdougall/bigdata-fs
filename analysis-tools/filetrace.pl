@@ -206,7 +206,7 @@ foreach my $line (@trace_lines) {
 
 foreach my $fd (keys %fds)
 {
-        print "closing $fd\n";
+#        print "closing $fd\n";
         $offsets{$fd} = 0;
         checkoffsets($fd);
 }

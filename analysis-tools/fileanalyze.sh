@@ -1,7 +1,8 @@
 #!/bin/bash
 
-ANALYZER="`dirname $0`/filetrace.pl"
-ANALYZE_INPUT="/rmc/hadoop/incoming/io_datanode_teragen.log"
+ANALYZE_INPUT="/rmc/hadoop/incoming/io_datanode_terasort.log"
+PROGDIR="`dirname $0`"
+ANALYZER="$PROGDIR/filetrace.pl"
 ANALYZE_DIR="`echo $ANALYZE_INPUT| sed 's/\.[a-z][a-z]*$//'`_out"
 OUT_ALLIO=$ANALYZE_DIR/"allio.csv"
 OUT_LOGICALIO=$ANALYZE_DIR/"logicalio.csv"
@@ -26,6 +27,8 @@ else
 	fi
 fi
 
+cd $ANALYZE_DIR
+
 if [ ! -x $ANALYZER ]
 then
 	 echo "$ANALYZER not found or executable"
@@ -35,8 +38,38 @@ fi
 
 $ANALYZER $ANALYZE_INPUT >$OUT_ALLIO
 
-grep LOGICALIO $OUT_ALLIO >$OUT_LOGICALIO
+egrep ",size,|LOGICALIO" $OUT_ALLIO >$OUT_LOGICALIO
+
+grep -v LOGICAL  $OUT_ALLIO >${OUT_ALLIO}_notlogical
 
 
 ls -l $ANALYZE_DIR
+
+$PROGDIR/iosizes.R $OUT_LOGICALIO
+mv iosizes.csv logicalio_iosizes.csv
+mv iocounts.pdf logicalio_iocounts.pdf
+mv iobytes.pdf logicalio_iobytes.pdf
+#mv iosizes_r.csv logicalio_iosizes_r.csv
+#mv iocounts_r.pdf logicalio_iocounts_r.pdf
+#mv iobytes_r.pdf logicalio_iobytes_r.pdf
+#mv iosizes_w.csv logicalio_iosizes_w.csv
+#mv iocounts_w.pdf logicalio_iocounts_w.pdf
+#mv iobytes_w.pdf logicalio_iobytes_w.pdf
+
+$PROGDIR/iobyfile.R $OUT_LOGICALIO
+mv iobypath.csv logicalio_iobypath.csv
+
+$PROGDIR/iosizes.R ${OUT_ALLIO}_notlogical
+mv iosizes.csv allio_iosizes.csv
+mv iocounts.pdf allio_iocounts.pdf
+mv iobytes.pdf allio_iobytes.pdf
+mv iosizes_r.csv allio_iosizes_r.csv
+mv iocounts_r.pdf allio_iocounts_r.pdf
+mv iobytes_r.pdf allio_iobytes_r.pdf
+mv iosizes_w.csv allio_iosizes_w.csv
+mv iocounts_w.pdf allio_iocounts_w.pdf
+mv iobytes_w.pdf allio_iobytes_w.pdf
+
+$PROGDIR/iobyfile.R ${OUT_ALLIO}_notlogical
+mv iobypath.csv allio_iobypath.csv
 
