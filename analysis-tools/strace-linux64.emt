@@ -1,0 +1,52 @@
+// Include this file *after* strace-linux-common.emt.
+GUEST:ENTER:system_call {
+    //syscname(str, RAX);
+    int syscall_num, sys_arg1, sys_arg2, sys_arg3, sys_arg4, sys_arg5, sys_arg6; 
+    string path;
+    string comm;
+    int pid;
+    // See "ENTRY(system_call)" (in particular, "Register setup" just above it around line 432 in
+    // arch/x86/kernel/entry_64.S for the Linux 64-bit syscall calling convention
+    syscall_num = RAX;
+    sys_arg0 = RDI;
+    sys_arg1 = RSI;
+    sys_arg2 = RDX;
+    sys_arg3 = R10;
+    sys_arg4 = R8;
+    sys_arg5 = R9;
+    NR_read = 0;
+    NR_write = 1;
+    NR_open = 2;
+    NR_close = 3;
+    NR_stat = 4;
+    NR_fstat = 5;
+    NR_lseek = 8;
+    NR_pread = 17;
+    NR_pwrite = 18;
+    NR_dup = 32;
+    NR_dup2 = 33;
+    NR_getpid = 39;
+    NR_sendfile = 40;
+    NR_accept = 43;
+    NR_clone = 56;
+    NR_fork = 57;
+    NR_vfork = 58;
+    NR_execve = 59;
+    NR_chmod = 90;
+    NR_statfs = 137;
+    NR_exit_group = 231;
+    NR_futex = 202;
+    NR_prctl = 157;
+    handle_syscall("system_call", syscall_num, sys_arg0, sys_arg1, sys_arg2, sys_arg3, sys_arg4, sys_arg5);
+}
+
+GUEST:OFFSET:ret_from_sys_call:0 {
+	int rtid;
+
+	// For some reason thread local storage shows up with different tid rarely
+        rtid = curtid();
+	if ((rtid == tid) && syscall_num != 202) {
+		printf("%s/%d/%d/%d %s(%s) = %d <0>\n", comm, pid, rtid, ppid, syscall_name, syscall_args, getgpr(REG_RAX));
+	}
+}
+

@@ -14,7 +14,7 @@ iotmp<-read.csv(inputfile)
 #iotmp2 <- subset(iotmp, iotmp$bytes > 0 & grep("socket", iotmp$path1, invert=T, value=T))
 
 iotmp2 <- subset(iotmp, !grepl("socket", iotmp$path1))
-io<-subset(iotmp2, iotmp2$bytes > 0)
+io<-subset(iotmp2, iotmp2$bytes > 0 & iotmp2$bytes < 100000000)
 
 write_sc<-c("sendfile_to", "write")
 read_sc<-c("sendfile_from", "read")

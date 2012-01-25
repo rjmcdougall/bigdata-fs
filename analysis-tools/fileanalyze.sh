@@ -1,8 +1,8 @@
 #!/bin/bash
 
-ANALYZE_INPUT="/rmc/hadoop/incoming/io_datanode_terasort.log"
+ANALYZE_INPUT="/rmc/hadoop/incoming/io_all_terasort.log"
 PROGDIR="`dirname $0`"
-ANALYZER="$PROGDIR/filetrace.pl"
+ANALYZER="$PROGDIR/filetracevp.pl"
 ANALYZE_DIR="`echo $ANALYZE_INPUT| sed 's/\.[a-z][a-z]*$//'`_out"
 OUT_ALLIO=$ANALYZE_DIR/"allio.csv"
 OUT_LOGICALIO=$ANALYZE_DIR/"logicalio.csv"

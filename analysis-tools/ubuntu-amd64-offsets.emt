@@ -1,0 +1,43 @@
+memmodel guest64;
+/*
+ * Structure definitions
+ *
+ * These can be retrieved by looking at /proc/vprobe-offsets on a machine
+ * with the vprobe-offsets kernel module loaded. The comment next to each
+ * field indicates which field you want.
+ */
+struct list_head {
+        struct list_head *next, *prev;
+};
+struct task_struct {
+    @0x00000000000002a4 int tgid; /* tgid */
+    @0x00000000000002a0 int pid; /* pid */
+    @0x00000000000002b8 struct task_struct * parent; /* parent */
+    @0x0000000000000450 char comm[16]; /* comm */
+    @0x0000000000000268 struct mm_struct * mm; /* task_struct_mm */
+};
+struct mm_struct {
+    @0x0000000000000358 struct file * exe_file; /* mm_struct_exe */
+}
+struct file {
+    @0x0000000000000010 struct path f_path; /* file->f_path */
+}
+struct path {
+    struct vfsmount *mnt;
+    struct dentry *dentry;
+};
+struct vfsmount {
+    struct list_head mnt_hash;
+    struct vfsmount *mnt_parent;    /* fs we are mounted on */
+    struct dentry *mnt_mountpoint;  /* dentry of mountpoint */
+};
+struct dentry {
+    @0x0000000000000018 struct dentry *d_parent;    /* dentry->d_parent */
+    @0x0000000000000020 struct qstr d_name; /* dentry->d_name */
+}
+struct qstr {
+        uint32 hash;
+        uint32 len;
+        char *name;
+};
+

@@ -1,0 +1,128 @@
+/*
+ * This VProbe script only works with Linux guests.
+ *
+ * To use this script you must first copy /proc/kallsyms from the guest 
+ * to the host (which cannot be done using vmrun).  Once you have a local
+ * copy run the following:
+ *
+ * vprobe -s local.kallsyms <path to vmx> strace.emt
+ *
+ */
+/*
+ * The syscall table is in arch/x86/include/asm/unistd_$arch.h
+ *
+ * In your appropriate hook file, make sure to define the following
+ */
+int
+    NR_open,
+    NR_read,
+    NR_write,
+    NR_stat,
+    NR_fstat,
+    NR_lseek,
+    NR_sendfile,
+    NR_accept,
+    NR_getpid,
+    NR_clone,
+    NR_fork,
+    NR_vfork,
+    NR_execve,
+    NR_chmod,
+    NR_exit_group,
+    NR_futex,
+    NR_statfs,
+    NR_close,
+    NR_dup,
+    NR_dup2,
+    NR_prctl;
+
+perthread string comm;
+perthread int tid;
+perthread int pid;
+perthread int ppid;
+perthread string syscall_name;
+perthread string syscall_args;
+perthread int syscall_num;
+
+void
+handle_syscall(
+    string source, 
+    int sysnum, 
+    int sys_arg0, int sys_arg1, int sys_arg2,
+    int sys_arg3, int sys_arg4, int sys_arg5
+) {
+    string path;
+    string binary_path;
+    comm = curprocname();
+    tid = curtid();
+    pid = curpid();
+    ppid = curppid();
+    syscall_num = sysnum;
+
+//    printf("%20s:\t %s [stack=%x][%x]: %d: %x, %x, %x, %x, %x, %x\n", source, comm, RSP, pid, syscall_num, sys_arg0, sys_arg1, sys_arg2, sys_arg3, sys_arg4, sys_arg5);
+    if(syscall_num == NR_open) { // open
+        path = guestloadstr(sys_arg0);
+        syscall_name = "open";
+        sprintf(syscall_args, "\"%s\", %x, %x", path, sys_arg1, sys_arg2);
+    } else if(syscall_num == NR_stat) { 
+        path = guestloadstr(sys_arg0);
+        syscall_name = "stat";
+        sprintf(syscall_args, "\"%s\", %x", path, sys_arg1);
+    } else if(syscall_num == NR_statfs) { 
+        syscall_name = "statfs";
+        sprintf(syscall_args, "%x, %x", sys_arg0, sys_arg1);
+    } else if(syscall_num == NR_fstat) { 
+        syscall_name = "fstat";
+        sprintf(syscall_args, "%d, %x", sys_arg0, sys_arg1);
+    } else if(syscall_num == NR_close) { 
+        syscall_name = "close";
+        sprintf(syscall_args, "%d", sys_arg0);
+    } else if(syscall_num == NR_accept) { 
+        syscall_name = "accept";
+        sprintf(syscall_args, "%d, ...", sys_arg0);
+    } else if(syscall_num == NR_dup) { 
+        syscall_name = "dup";
+        sprintf(syscall_args, "%d", sys_arg0);
+    } else if(syscall_num == NR_dup2) { 
+        syscall_name = "dup2";
+        sprintf(syscall_args, "%d, %d", sys_arg0, sys_arg1);
+    } else if(syscall_num == NR_lseek) { 
+        syscall_name = "lseek";
+        sprintf(syscall_args, "%d, %d, %d", sys_arg0, sys_arg1, sys_arg2);
+    } else if(syscall_num == NR_sendfile) { 
+        syscall_name = "sendfile";
+        sprintf(syscall_args, "%d, %d, %d, %d", sys_arg0, sys_arg1, sys_arg2, sys_arg3);
+    } else if(syscall_num == NR_read) {
+        syscall_name = "read";
+        sprintf(syscall_args, "%d, %x, %d", sys_arg0, sys_arg1, sys_arg2);
+    } else if(syscall_num == NR_write) {
+        syscall_name = "write";
+      	sprintf(syscall_args, "%d, %x, %d", sys_arg0, sys_arg1, sys_arg2);
+    } else if(syscall_num == NR_clone) { // clone
+        syscall_name = "clone";
+        sprintf(syscall_args, "child_stack_base=%x, stack_size=%x, flags=%x, arg=%x", sys_arg0, sys_arg1, sys_arg2, sys_arg3);
+    } else if(syscall_num == NR_fork || syscall_num == NR_vfork) { // fork / vfork
+        syscall_name = (syscall_num==NR_fork) ? "fork" : "vfork";
+        sprintf(syscall_args, "regs=%x", sys_arg0);
+    } else if(syscall_num == NR_execve) { // execve
+        getgueststr(path, 255, sys_arg0);
+        syscall_name = "execve";
+        sprintf(syscall_args, "\"%s\", argv=%x, envp=%x, regs=%x", path, sys_arg1, sys_arg2, sys_arg3);
+    } else if(syscall_num == NR_chmod) { // chmod
+        getgueststr(path, 255, sys_arg0);
+        syscall_name = "chmod";
+        sprintf(syscall_args, "path=\"%s\", mode=(octal)%o", path, sys_arg1);
+    } else if(syscall_num == NR_exit_group) { // exit_group
+        syscall_name = "exit_group";
+        sprintf(syscall_args, "%d", sys_arg0);
+    } else {
+        sprintf(syscall_name, "syscall_%d", syscall_num);
+        sprintf(syscall_args, "%x, ...", sys_arg0);
+    }
+//    if (syscall_num != 202)
+//    {                
+//        printf("%s/%d/%d/%d %s(%s)...\n", comm, pid, tid, ppid, syscall_name, syscall_args);        
+//    }
+}
+
+VMMLoad { printf("Starting strace\n"); }

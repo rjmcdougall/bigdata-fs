@@ -1,0 +1,90 @@
+memmodel guest64;
+/*
+ * guestload --
+ * guestloadstr --
+ *   Wrappers around getguest* that return 0 for reads of the null page.
+ */
+
+
+uint64
+guestload(uint64 *addr) {
+   return addr < (1 << 12) ? 0 : *addr;
+}
+string
+guestloadstr(char *addr) {
+   return addr < (1 << 12) ? "<NULL>" : (string)addr;
+}
+/*
+ * curthrptr --
+ *   Return pointer to kernel thread-private data for the current process
+ *   on the current VCPU. This might be either GSBASE or KERNELGSBASE;
+ *   testing the CPL isn't *quite* right, because there's a short window
+ *   immediately after the hardware syscall where the right value is still
+ *   in KERNELGSBASE.
+ */
+char *
+curthrptr() {
+   return GSBASE >= 0x100000000 ? GSBASE : KERNELGSBASE;
+}
+/*
+ */
+struct task_struct *
+cur_task_struct() {
+   int base, current_task;
+   base = curthrptr();
+   // &current_task is the kernel symbol that represents the offset into the
+   // kernel per-process segment at which the task_struct is stored
+   // So we add that value to the thread pointer to get the address of the
+   // pointer to the current struct task_struct, and follow it.
+   current = guestload(base+&current_task);
+   return current;
+}
+string curprocname() {
+   string ret;
+   uint64 comm;
+
+   getgueststr(ret, 16, cur_task_struct()->comm);
+   return ret;
+}
+int
+curtid() {
+   return cur_task_struct()->pid;
+}
+int
+curpid() {
+   return cur_task_struct()->tgid;
+}
+int
+curppid() {
+   return cur_task_struct()->parent->tgid;
+}
+/* Accessing the binary of a process */
+string get_qstr_name(struct qstr * str) {
+    string ret;
+    getgueststr(ret, str->len, str->name);
+    return ret;
+}
+string path_to_ascii(struct vfsmount * mnt, struct dentry * dentry)
+{
+    string ret, parent_path;
+    if(dentry == dentry->d_parent)
+    {
+        if(mnt == mnt->mnt_parent)
+        {
+            ret = "";
+        } else {
+            ret = path_to_ascii(mnt->mnt_parent, mnt->mnt_mountpoint);
+        }
+        1; // if statements need matching types
+    } else {
+        parent_path = path_to_ascii(mnt, dentry->d_parent);
+        sprintf(ret, "%s/%s", parent_path, get_qstr_name(&dentry->d_name));
+    }
+    return ret;
+}
+string get_file_path(struct file * file) {
+    string path;
+    // Right now, we don't recurse and get the parent's path
+    path = path_to_ascii(file->f_path.mnt, file->f_path.dentry);
+    return path;
+}
