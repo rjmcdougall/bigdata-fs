@@ -1,9 +1,12 @@
 #!/bin/bash
 
 ANALYZE_INPUT="/rmc/hadoop/incoming/io_all_terasort.log"
+ANALYZE_FILTER=",15694,"
+#ANALYZE_FILTER=",15549,"
+ANALYZE_FILTERNAME="reducer"
 PROGDIR="`dirname $0`"
 ANALYZER="$PROGDIR/filetracevp.pl"
-ANALYZE_DIR="`echo $ANALYZE_INPUT| sed 's/\.[a-z][a-z]*$//'`_out"
+ANALYZE_DIR="`echo $ANALYZE_INPUT| sed 's/\.[a-z][a-z]*$//'`_${ANALYZE_FILTERNAME}_out"
 OUT_ALLIO=$ANALYZE_DIR/"allio.csv"
 OUT_LOGICALIO=$ANALYZE_DIR/"logicalio.csv"
 OUT_IO_SIZES=$ANALYZE_DIR/"iosizes.txt"
@@ -35,8 +38,12 @@ then
 	 exit 1
 fi
 
-
-$ANALYZER $ANALYZE_INPUT >$OUT_ALLIO
+if [ -n "$ANALZER_FILTER"]
+then
+	$ANALYZER $ANALYZE_INPUT | egrep ",syscall,|$ANALYZE_FILTER"  >$OUT_ALLIO
+else
+	$ANALYZER $ANALYZE_INPUT >$OUT_ALLIO
+fi
 
 egrep ",size,|LOGICALIO" $OUT_ALLIO >$OUT_LOGICALIO
 
