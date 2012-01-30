@@ -117,15 +117,16 @@ foreach my $line (@trace_lines) {
                         $offsets{$pid, $fd1} = $offset;
                 }
         }
+# java/14774/16721/1 sendfile(80, 85, 139687390184888, 65536) = 65536 <0>
 # 14077 sendfile(137, 139, [1966080], 65536) = 65536 <0.000024>
         if ($syscall =~ m/sendfile/) {
                 $params = $line;
-                if ($params =~ s/^[A-z\/0-9]+[ ]+[a-z]+\(([0-9]+), ([0-9]+), \[([0-9]+)\], ([0-9]+)\) = ([0-9]+) <(.*)>\n/\1,\2,\3,\4,\5,\6/) {
+                if ($params =~ s/^[A-z\/0-9]+[ ]+[a-z]+\(([0-9]+), ([0-9]+), [\[]*([0-9]+)[\]]*, ([0-9]+)\) = ([0-9]+) <(.*)>\n/\1,\2,\3,\4,\5,\6/) {
                         ($fd1, $fd2, $offset, $size, $bytes, $lat) = split(',', $params);
                         $path1 = $fds{$pid, $fd1};
                         $path2 = $fds{$pid, $fd2};
-                        print "sendfile_to,$size,$bytes,$offset,$lat,$fd1,$path1,$fd2,$path2\n";
-                        print "sendfile_from,$size,$bytes,$offset,$lat,$fd2,$path2,$fd1,$path1\n";
+                        print "$procname,$pid,$tid,$ppid,sendfile_to,$size,$bytes,$offset,$lat,$fd1,$path1,$fd2,$path2\n";
+                        print "$procname,$pid,$tid,$ppid,sendfile_from,$size,$bytes,$offset,$lat,$fd2,$path2,$fd1,$path1\n";
                         $offsets{$pid, $fd2} = $offset;
                         checkoffsets($pid, $fd1);
                         checkoffsets($pid, $fd2);
@@ -225,6 +226,6 @@ foreach my $line (@trace_lines) {
 foreach my $fd (keys %fds)
 {
 #        print "closing $fd\n";
-        $offsets{$pid, $fd} = 0;
-        checkoffsets($pid, $fd);
+        $offsets{$fd} = 0;
+        checkoffsets($fd);
 }

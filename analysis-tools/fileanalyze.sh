@@ -1,9 +1,11 @@
 #!/bin/bash
 
 ANALYZE_INPUT="/rmc/hadoop/incoming/io_all_terasort.log"
-ANALYZE_FILTER=",15694,"
+ANALYZE_FILTER=",19865,"
+#ANALYZE_FILTER=",11521,"
+#ANALYZE_FILTER=",15694,"
 #ANALYZE_FILTER=",15549,"
-ANALYZE_FILTERNAME="reducer"
+ANALYZE_FILTERNAME="reducer2"
 PROGDIR="`dirname $0`"
 ANALYZER="$PROGDIR/filetracevp.pl"
 ANALYZE_DIR="`echo $ANALYZE_INPUT| sed 's/\.[a-z][a-z]*$//'`_${ANALYZE_FILTERNAME}_out"
