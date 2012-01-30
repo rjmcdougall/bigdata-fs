@@ -3,16 +3,6 @@
 args <- commandArgs(trailingOnly = TRUE)
 inputfile <- args[1]
 iotmp<-read.csv(inputfile)
-#print ("Total IO")
-#sum(io$bytes)
-#list(io$path1, io$bytes)
-#table(io$path1,io$syscall, io$bytes, io$offset, io$lat)
-#paths<-io$path1
-#bytes<-io$bytes
-#tapply(paths, bytes, sum)
-
-#iotmp2 <- subset(iotmp, iotmp$bytes > 0 & grep("socket", iotmp$path1, invert=T, value=T))
-
 iotmp2 <- subset(iotmp, !grepl("socket", iotmp$path1))
 io<-subset(iotmp2, iotmp2$bytes > 0 & iotmp2$bytes < 100000000)
 
