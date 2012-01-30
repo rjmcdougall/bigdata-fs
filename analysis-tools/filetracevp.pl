@@ -1,6 +1,8 @@
 #!/usr/bin/perl
 
-# sudo strace -f -T -p 9448 -o /host/hadoop/incoming/log3
+# linuxvm$ cp /proc/kallsyms /tmp
+# linuxvm$ scp /proc/kallsyms fusion:
+# fusion$ vprobe -s kallsyms path_to_vm.vmx linux64-2.6-preload.emt ubuntu-amd64-offsets.emt strace-linux-common.emt linux64.emt
 
 my %fds;
 my %offsets;
