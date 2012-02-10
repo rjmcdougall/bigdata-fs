@@ -47,7 +47,7 @@ sub vmrun {
 #	my ($guest_username, $guest_password) = ('root', '111111');
     my $vmx_path = $self->get_vmx_path($vm_name);
     my $cmd = "vmrun -T vc -h '$url' -u '$username' -p '$password' -gu '$guest_username' -gp '$guest_password' $operation_type '$vmx_path' $rest_args";
-    #print '$ ' . $cmd . "\n";
+    # print '$ ' . $cmd . "\n";
     my $output=`$cmd`;
     print $output;
 }
@@ -206,10 +206,13 @@ sub linkedclone {
 
     # get first available datastore
     #print "get first available datastore\n";
+    my $flag = 1;
     foreach (@$datastores){
         #print "datastore: ".($_->summary->name)." accessible: ".$_->summary->accessible."\n";
-        if ($_->summary->accessible) {
-                $datastore_mof = $_->{mo_ref};
+        if ($_->summary->accessible && $flag) {
+            # print $_->summary->name;    
+	    $datastore_mof = $_->{mo_ref};
+            $flag=0;
         }
     }  
 
@@ -371,6 +374,17 @@ sub select_host_smart {
     return $max_free_space_host;
 }
 
+sub get_host_num {
+    my ($self, %args) = @_;
+    my $host_views = Vim::find_entity_views(view_type => 'HostSystem');
+    my $num = 0;
+    foreach(@$host_views) {
+       $num=$num+1;
+    }
+    #print("Host number is:".$num."\n");
+    return $num;
+}
+
 sub select_host {
     my ($self, %args) = @_;
     return select_host_random();
@@ -447,24 +461,45 @@ package Cluster;
 sub gen_vm_name {
     my %args = @_;
     my ($base, $suffix) = @args{'base', 'suffix'};
-    return $base . '.' . $suffix;
+    return $base . '_' . $suffix;
 }
 
 sub gen_vm_names {
     my %args = @_;
     my @vm_names;
+    my $num_vms = $args{'num_vms'};
+
+    if ($num_vms == 1) {
+        push(@vm_names, $args{'base'}.'');
+    } else {
+    	for($_ = 0; $_ < $num_vms; $_++){
+            my $vm_name = gen_vm_name(base => $args{'base'}, suffix => $_);
+            push(@vm_names, $vm_name);
+    	}
+    }
+    
+    return \@vm_names;
+}
+
+sub gen_vm_names_new {
+    my %args = @_;
+    my @vm_names;
+
     for($_ = 0; $_ < $args{'num_vms'}; $_++){
         my $vm_name = gen_vm_name(base => $args{'base'}, suffix => $_);
         push(@vm_names, $vm_name);
     }
+
     return \@vm_names;
 }
+
 
 sub new {
     my ($class, %args) = @_;
     my $self = \%args;
     
     bless $self, $class;
+    # !!!Just remove it.
     my $vm_names = $self->list();
     $self->{'num_vms'} = @$vm_names;
     return $self;
@@ -498,6 +533,7 @@ sub list_details {
     }
     return \@vm_details;
 }
+
 sub getNameNodeIP{
 	my($self, %args) = @_;
 	my $vc = $self->{'vc'};
@@ -506,15 +542,54 @@ sub getNameNodeIP{
 	my $ip = $vc->configure_ip($namenode_name);
 	return $ip;
 }
+
 sub list {
     my ($self, %args) = @_;
-    my $name_template = $self->{'name_template'};
-    my $vm_views = Vim::find_entity_views(view_type => 'VirtualMachine',
-                                         filter => { 'name' => qr/$name_template/ });
+    
+    my $name_template = $args{'node_name'};
+
     my @vm_names;
-    foreach my $vm_view (@$vm_views) {
-        push (@vm_names,  $vm_view->name);
+
+    if ($name_template) {
+    	my $vm_views = Vim::find_entity_views(view_type => 'VirtualMachine',
+                                         filter => { 'name' => qr/$name_template/ });
+    	foreach my $vm_view (@$vm_views) {
+            push (@vm_names,  $vm_view->name);
+    	}
+    } else {
+        # Get all nodes in cluster into the list.
+        my $cfg_XML = Config_XML->new('./config.xml');
+
+        my @cluster_names;
+        # Resource Manager
+        my $rm_name = $cfg_XML->getOpt('name_rm');
+        push (@cluster_names, $rm_name);
+        
+	# Name Node
+        my $nn_name = $cfg_XML->getOpt('name_nn');
+        push (@cluster_names, $nn_name);
+        
+	# Data Node
+        my $dn_name = $cfg_XML->getOpt('name_dn');
+        push (@cluster_names, $dn_name);
+        
+	# Node Manager
+        my $nm_name = $cfg_XML->getOpt('name_nm');
+        push (@cluster_names, $nm_name);
+        
+	# Compute Node
+        my $cn_name = $cfg_XML->getOpt('name_cn');
+        push (@cluster_names, $cn_name);
+   
+        foreach my $name_format (@cluster_names) {
+    	    my $vm_views = Vim::find_entity_views(view_type => 'VirtualMachine',
+                                         filter => { 'name' => qr/$name_format/ });
+    	    foreach my $vm_view (@$vm_views) {
+            	push (@vm_names,  $vm_view->name);
+    	    }
+        }
     }
+
     @vm_names = sort(@vm_names);
     return \@vm_names;
 }
@@ -586,6 +661,7 @@ sub resize {
     my $request_num_vms = $args{'num_vms'};
     $self->{'num_vms'} = $request_num_vms;
     my $vm_names = $self->list();
+    
     my $request_vm_names = gen_vm_names(base => $self->{'name_template'}, num_vms => $self->{'num_vms'});
 
     my $new_vms = Common_Utility::list_sub($request_vm_names, $vm_names);
@@ -600,41 +676,110 @@ sub fast_provision {
     my $vc = $self->{'vc'};
     my $request_num_vms = $args{'num_vms'};
     $self->{'num_vms'} = $request_num_vms;
-    my $vm_names = $self->list();
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    # Yarn node template
+    my $yarn_template = $cfg_XML->getOpt('template_dd_url');
+    # NodeManager template
+    my $nm_template = $cfg_XML->getOpt('template_nm_url');
+    # Compute Node template
+    my $cn_template = $cfg_XML->getOpt('template_cn_url');
+
+    # Resource Manager
+    my $rm_name = $cfg_XML->getOpt('name_rm');
+    # Name Node
+    my $nn_name = $cfg_XML->getOpt('name_nn');
+    # Data Node
+    my $dn_name = $cfg_XML->getOpt('name_dn');
+    # Node Manager
+    my $nm_name = $cfg_XML->getOpt('name_nm');
+    # Compute Node
+    my $cn_name = $cfg_XML->getOpt('name_cn');
+   
+    # Get host number 
+    my $host_num = $vc->get_host_num();
+
+    # Provison the whole cluster
+    if ($request_num_vms>=0) {
+        # Provision Resource Manager
+    	$self->fast_provision_each_role(num_vms => '1', template_name =>$yarn_template, node_name => $rm_name);
+
+    	# Provision Name Node
+    	$self->fast_provision_each_role(num_vms => '1', template_name =>$yarn_template, node_name => $nn_name);
+
+    	# Provision Data Nodes
+    	$self->fast_provision_each_role(num_vms => $host_num, template_name =>$yarn_template, node_name => $dn_name);
+
+    	# Provision Node Managers
+    	$self->fast_provision_each_role(num_vms => $host_num, template_name =>$nm_template, node_name => $nm_name);
+
+    	# Provision Compute Nodes
+    	$self->fast_provision_each_role(num_vms => $request_num_vms, template_name =>$cn_template, node_name => $cn_name);
+    }
+    elsif ($request_num_vms==-1){
+
+        # Delete Resource Manager
+    	$self->fast_provision_each_role(num_vms => '0', template_name =>$yarn_template, node_name => $rm_name);
+
+    	# Delete Name Node
+    	$self->fast_provision_each_role(num_vms => '0', template_name =>$yarn_template, node_name => $nn_name);
+
+    	# Delete Data Nodes
+    	$self->fast_provision_each_role(num_vms => '0', template_name =>$yarn_template, node_name => $dn_name);
+
+    	# Delete Node Managers
+    	$self->fast_provision_each_role(num_vms => '0', template_name =>$nm_template, node_name => $nm_name);
+
+    	# Delete Compute Nodes
+    	$self->fast_provision_each_role(num_vms => '0', template_name =>$cn_template, node_name => $cn_name);
+
+    }
+
+}
+
+sub fast_provision_each_role {
+    my ($self, %args) = @_;
+    my $vc = $self->{'vc'};
+
+    # Num of compute nodes.
+    my $request_num_vms = $args{'num_vms'};
+    my $request_template = $args{'template_name'};
+    my $request_name = $args{'node_name'};
+
+    #$self->{'num_vms'} = $request_num_vms;
+    my $vm_names = $self->list(node_name => $request_name);
     
     #Only one template on each host
-    my @template_names = $self->list_template();
-    #print("\n\n\n\n");
-    #print $template_names[0]."\n";
-    #print $template_names[1]."\n";
-    #print ("\n\n\n");
-    #print ("\n\n\n\n\n\n");
+    my @template_names = $self->list_template(template_name => $request_template);
 
-    my $request_vm_names = gen_vm_names(base => $self->{'name_template'}, num_vms => $self->{'num_vms'});
+    my $request_vm_names = gen_vm_names(base => $request_name, num_vms => $request_num_vms);
 
     my $new_vms = Common_Utility::list_sub($request_vm_names, $vm_names);
-    #my %vm_to_template_hash;
+    
     # Get number of templates.
     my $template_length = @template_names;
+    
+    if ($template_length == 0) {
+        print("error: no template is found with name: ".$request_template."\n");
+    }
     my $index = 0 % $template_length;
+    
     foreach (@$new_vms) {
-    	#$vm_to_template_hash($_) = template_name[$index];
     	$index = ($index + 1) % $template_length;
     	$self->vm_fast_new(vm_name =>$_, template_name => $template_names[$index]);
-	#print ("vm_name: ".$_."\n");
-        #print ("index: ".$index."\n");
-	#print ("template_name: ".$template_names[$index]."\n");
     }
     
-    #map {$self->vm_new($_)} @$new_vms;
-
     my $del_vms = Common_Utility::list_sub($vm_names, $request_vm_names);
     map {$self->vm_del($_)} @$del_vms;
 }
 
+
+
 sub list_template {
     my ($self, %args) = @_;
-    my $template_name = $self->{'vm_template'};
+    my $template_name = $args{'template_name'};
+    # my $template_name = $self->{'vm_template'};
     my $vm_views = Vim::find_entity_views(view_type => 'VirtualMachine',
                                          filter => { 'name' => qr/$template_name/ });
     my @template_names;
@@ -701,14 +846,6 @@ sub gen_xml_site{
 	               '        <value>hdfs://'.$ip.':9000</value>'."\n".
 	               '        <final>true</final>'."\n".
 	               '    </property>'."\n".
-		       "    <property>\n".
-    		       "        <name>topology\.script\.file\.name</name>\n".
-                       "        <value>/root/rackmap\.pl</value>\n".
-                       "        <description> The script name that should be invoked to resolve DNS names to\n".
-                       "        NetworkTopology names. Example: the script would take host.foo.bar as an\n".
-                       "        argument, and return /rack1 as the output.\n".
-                       "        </description>\n".
-                       "    </property>\n".
 	               '</configuration>'."\n"												       );
 	close CORE_XML;
 	}
@@ -1153,82 +1290,9 @@ sub deploy {
 	#my $cmd_remove_directory = "rm -rf \./tmp";
 	#`$cmd_remove_directory`;				
 	
-	#################################
-	#Rack-awareness
-
-        my $rack_ip_file = './tmp/rackmap.pl';
-        my $rack_map_string = "#!/usr/bin/perl \n"
-                             ."my \$ip = \$ARGV[0];\n"
-                             ."my %ip_list = (";
-
-	my $host_views = Vim::find_entity_views(view_type => "HostSystem");
-	foreach my $host_view (@$host_views) {
-    		my $host_name = $host_view->name;
-    		my $host_vm_views = Vim::get_views(mo_ref_array=>$host_view->vm);
-        	my $netMgr = Vim::get_view(mo_ref => $host_view->configManager->networkSystem);
-        	my @physicalNicHintInfo = $netMgr->QueryNetworkHint();
-        	my $rack_name = "default-rack";
-        	foreach (@physicalNicHintInfo){
-            		foreach ( @{$_} ){
-            		my $device = $_->device;
-            		#my @named_networks = $_->network;
-            		my $cdp_info = $_->connectedSwitchPort;
-            		#my $lldp_info = $_->lldpInfo;
-            		my $device_name = $_->device;
-           		# A simplified way for quick demo to limit network nic to vmnic6 or vmnic7
-            		# Should have a vnic =>pnic mapping here.
-            		if (defined $cdp_info && (($device eq "vmnic6") || ($device eq "vmnic7"))) {
-                		my $device_id = $cdp_info->devId;
-                		$rack_name = $device_id;
-            		}
-            		#if (defined $lldp_info) {
-            		#    my $chassis_id = $lldp_info ->chassisId;
-            		#    print "LLDP: $host_name ==> $device ==> $chassis_id\n" if defined $chassis_id;
-            		#}
-           		}
-       		}	
-
-       		foreach (@$host_vm_views) {
-            		$_ = $_->name;
-            		if (/hadoop/ && defined $rack_name) {
-              			my $temp_ip = $vc->configure_ip($_);
-              			#print(RACK_IP_MAP $temp_ip." ".$rack_name."\n");
-				$rack_map_string .="\n\"$temp_ip\" => \"rack-"."$rack_name\",";	
-            		}
-       		}
-
-	}	
-	$rack_map_string .= ");\n".
-       			    "if (\$ip_list{\$ip}){\n".
-       			    "print \"/\"\.\$ip_list{\$ip}\.\"\\n\";\n".
-		            "} else {\n".
-       			    "print \"/rack0\\n\";\n".
-       			    "}\n";
-
-       	open(RACK_IP_MAP,">",$rack_ip_file);
-       	print(RACK_IP_MAP $rack_map_string);
-       	close RACK_IP_MAP;
-        chmod 0755, $rack_ip_file;
-
-        my $rack_map_path = "/root/rackmap.pl";
-	my $cmd_send_rackmap_to_namenode = "vmrun -T vc -h \'".$vc_url."\' -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' copyFileFromHostToGuest "."\'$namenode_vmx_path\' "."$rack_ip_file ".$rack_map_path;
-	`$cmd_send_rackmap_to_namenode`;
-		
-
-	my $cmd_send_rackmap_to_jobtracker = "vmrun -T vc -h \'".$vc_url."\' -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' copyFileFromHostToGuest "."\'$resourcemanager_vmx_path\' "."$rack_ip_file ".$rack_map_path;
-	`$cmd_send_rackmap_to_jobtracker`;	
-
-        #add 'x' permission to the rack map file.
-	my $cmd_add_x_nn = "vmrun -T vc -h \'".$vc_url."\' -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' runProgramInGuest "."\'$namenode_vmx_path\' "."/bin/chmod +x "."$rack_map_path";
-        `$cmd_add_x_nn`;
-        #print $cmd_add_x_nn;
-
-
-	my $cmd_add_x_jt = "vmrun -T vc -h \'".$vc_url."\' -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' runProgramInGuest "."\'$resourcemanager_vmx_path\' "."/bin/chmod +x "."$rack_map_path";
-        `$cmd_add_x_jt`;
-        #print $cmd_add_x_jt;
-
-###########################################################################################################################
+	######################
+	##  Rack-awareness  ##
+        ######################
 
 	print("vHadoop cluster is successfully deployed, starting the hadoop service ...\n");
 #	my $vmxPath_namenode = $vc->get_vmx_path($vm_list[0]);
@@ -1299,8 +1363,26 @@ sub getOpt{
 		$optName =~ /^template_hadoop_path$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='masterNode']/hadoop_path"));last SWITCH;};
 		$optName =~ /^data_center$/ && do{$rev = ($self->{'doc'}->find("/cluster/dataCenter"));last SWITCH;};
 		$optName =~ /^name_template$/ && do{$rev = ($self->{'doc'}->find("/cluster/name_template"));last SWITCH;};
-#		$optName =~ /url/ && {$rev = do($self->{'doc'}->find("/cluster/port"));last SWITCH;};
-#		$optName =~ /url/ && {$rev = do($self->{'doc'}->find("/cluster/port"));last SWITCH;};
+		
+
+		$optName =~ /template_dd_url/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='yarnNode']/url"));last SWITCH;};
+		$optName =~ /^template_dd_hadoop_path$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='yarnNode']/hadoop_path"));last SWITCH;};
+
+		$optName =~ /template_nm_url/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='nodeManager']/url"));last SWITCH;};
+		$optName =~ /^template_nm_hadoop_path$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='nodeManager']/hadoop_path"));last SWITCH;};
+
+
+		$optName =~ /template_cn_url/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='computeNode']/url"));last SWITCH;};
+		$optName =~ /^template_cn_hadoop_path$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='computeNode']/hadoop_path"));last SWITCH;};
+
+		$optName =~ /^name_rm$/ && do{$rev = ($self->{'doc'}->find("/cluster/roles/role[name='ResourceManager']/name_format"));last SWITCH;};
+		$optName =~ /^name_nn$/ && do{$rev = ($self->{'doc'}->find("/cluster/roles/role[name='NameNode']/name_format"));last SWITCH;};
+		$optName =~ /^name_dn$/ && do{$rev = ($self->{'doc'}->find("/cluster/roles/role[name='DataNode']/name_format"));last SWITCH;};
+		$optName =~ /^name_nm$/ && do{$rev = ($self->{'doc'}->find("/cluster/roles/role[name='NodeManager']/name_format"));last SWITCH;};
+		$optName =~ /^name_cn$/ && do{$rev = ($self->{'doc'}->find("/cluster/roles/role[name='ComputeNode']/name_format"));last SWITCH;};
+
+		$optName =~ /^name_template$/ && do{$rev = ($self->{'doc'}->find("/cluster/name_template"));last SWITCH;};
+
 	DEFAULT:$rev=undef;
 	}
 	$rev;
@@ -1337,7 +1419,7 @@ sub list_sub {
     my @c;
     foreach my $i (@$a){
         if (grep {$_ eq $i} @$b){
-			next;
+	    next;
         }
         push (@c,  $i);
     }

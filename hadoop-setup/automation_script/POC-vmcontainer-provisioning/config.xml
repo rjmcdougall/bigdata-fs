@@ -3,19 +3,58 @@
      <userName>Administrator</userName>
      <password>ca$hc0w</password>
      <dataCenter>vCloud Evoluation Site</dataCenter>
-	<port>https://10.117.8.53/sdk/vimService</port>
+	<port>https://10.17.144.159/sdk/vimService</port>
 	<templates>
 		<template>
 			<name>masterNode</name>
-			<url>origin</url>
+			<url>test</url>
 			<guestUserName>root</guestUserName>
 			<guestPassword>ca$hc0w</guestPassword>
 			<hadoop_path>/root/hadoop-0.23.0</hadoop_path>
 		</template>
 		<template>
-			<name>slaveNode</name>
-			<url>/vdc/vm/templates/slave1</url>
+			<name>yarnNode</name>
+			<url>JP_DataNodeTemplate</url>
+			<guestUserName>hduser</guestUserName>
+			<guestPassword>had00p</guestPassword>
+			<hadoop_path>/root/hadoop-0.23.0</hadoop_path>
+		</template>
+		<template>
+			<name>nodeManager</name>
+			<url>JP_NodeManagerTemplate</url>
+			<guestUserName>hduser</guestUserName>
+			<guestPassword>had00p</guestPassword>
+			<hadoop_path>/root/hadoop-0.23.0</hadoop_path>
+		</template>
+		<template>
+			<name>computeNode</name>
+			<url>JP_ComputeNodeTemplate</url>
+			<guestUserName>hduser</guestUserName>
+			<guestPassword>had00p</guestPassword>
+			<hadoop_path>/root/hadoop-0.23.0</hadoop_path>
 		</template>
 	</templates>
+	<roles>
+		<role>
+			<name>ResourceManager</name>
+			<name_format>test_ResourceManager</name_format>
+		</role>
+		<role>
+			<name>NameNode</name>
+			<name_format>test_NameNode</name_format>
+		</role>
+		<role>
+			<name>NodeManager</name>
+			<name_format>test_NodeManager</name_format>
+		</role>
+		<role>
+			<name>DataNode</name>
+			<name_format>test_DataNode</name_format>
+		</role>
+		<role>
+			<name>ComputeNode</name>
+			<name_format>test_ComputeNode</name_format>
+		</role>
+	</roles>
 	<name_template>hadoop</name_template>
 </cluster>

@@ -52,20 +52,20 @@ STDOUT->autoflush(1);
 my $filename = Opts::get_option('cluster_conf');
 my $cfg_xml = Config_XML->new($filename);
 
+#VC url
 my $url = $cfg_xml->getOpt('url');
-#print $url,"\n";
 
+#vc user name
 my $username = $cfg_xml->getOpt('username');
-#print $username,"\n";
 
+# vc password
 my $password =  $cfg_xml->getOpt('password');
-#print $password,"\n";
 
+# template name 
 my $template_url = $cfg_xml->getOpt('template_url');
-#print $template_url, "\n";
 
+# name for provisioned nodes
 my $name_template = $cfg_xml->getOpt('name_template');
-#print $name_template, "\n";
 
 my $vc = VC->new(url => $url, username => $username, password => $password);
 $vc->connect();
