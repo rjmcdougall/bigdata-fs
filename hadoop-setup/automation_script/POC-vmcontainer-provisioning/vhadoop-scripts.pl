@@ -101,10 +101,13 @@ sub main {
         $cluster->poweron();
     } elsif($operation eq 'poweroff'){
         $cluster->poweroff();
+    } elsif($operation eq 'reset'){
+        $cluster->reset();
     } elsif($operation eq 'shutdown'){
         $cluster->shutdown();
     } elsif($operation eq 'deploy'){
-	$cluster->deploy();
+        $cluster->poweron();
+	$cluster->deploy_new();
     } elsif($operation eq 'test'){
 	$cluster->test();
     } elsif ($operation eq 'destroy'){
@@ -113,12 +116,12 @@ sub main {
     } elsif ($operation eq 'redeploy'){ 
         #cleanup first
 	$cluster->poweroff();
-	$cluster->resize(num_vms => 0);
+	$cluster->resize(num_vms => -1);
         #deploy a new one
         $cluster->fast_provision(num_vms => $num_vms);
         $cluster->poweron();
         print ("Wait vmtools startup ...\n");
-        $cluster->deploy();
+        $cluster->deploy_new();
     } else {
         die "\nInvalid argument --operation: '$operation'";
     }

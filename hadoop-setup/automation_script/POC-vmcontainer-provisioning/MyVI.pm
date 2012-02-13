@@ -37,17 +37,17 @@ sub vmrun {
     my ($self, %args) = @_;
     my ($vm_name, $operation_type, $rest_args) = @args{'vm_name', 'operation_type', 'rest_args'};
     my ($url, $username, $password) = ($self->{'url'}, $self->{'username'}, $self->{'password'});
+
     $url =~ /(.*)\/vimService/;
     $url = $1;
-    
-	my $cfg_XML = Config_XML->new('./config.xml');
-	my $guest_username = $cfg_XML->getOpt('template_username');
-	my $guest_password = $cfg_XML->getOpt('template_password');
+    my $cfg_XML = Config_XML->new('./config.xml');
+    my $guest_username = $cfg_XML->getOpt('template_username');
+    my $guest_password = $cfg_XML->getOpt('template_password');
 
 #	my ($guest_username, $guest_password) = ('root', '111111');
     my $vmx_path = $self->get_vmx_path($vm_name);
     my $cmd = "vmrun -T vc -h '$url' -u '$username' -p '$password' -gu '$guest_username' -gp '$guest_password' $operation_type '$vmx_path' $rest_args";
-    # print '$ ' . $cmd . "\n";
+    print 'Debug: vmrun command:  ' . $cmd . "\n";
     my $output=`$cmd`;
     print $output;
 }
@@ -55,6 +55,11 @@ sub vmrun {
 sub vix_put_file {
     my ($self, $vm_name, $host_file, $guest_file) = @_;
     $self->vmrun(vm_name => $vm_name, operation_type => 'copyFileFromHostToGuest', rest_args => "'$host_file' '$guest_file'");
+}
+
+sub vix_delete_file {
+    my ($self, $vm_name, $guest_file) = @_;
+    $self->vmrun(vm_name => $vm_name, operation_type => 'deleteFileInGuest', rest_args => "'$guest_file'");
 }
 
 sub vix_get_file {
@@ -632,6 +637,113 @@ sub poweron {
     $self->all_vms_operation(operation => sub {$_[0]->PowerOnVM();}, msg => 'poweron');
 }
 
+sub reset {
+    my ($self, %args) = @_;
+    #$self->all_vms_operation(operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+    $self->reset_nodemanagers();
+    $self->reset_resourcemanagers();
+    $self->reset_namenodes();
+    $self->reset_datanodes();
+}
+
+sub reset_nodemanagers {
+    my ($self, %args) = @_;
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+    my $nm_name = $cfg_XML->getOpt('name_nm');    
+    my $nm_list = $self->list(node_name => $nm_name);
+
+    $self->vms_operation(vm_names => $nm_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+}
+
+sub reset_resourcemanagers {
+    my ($self, %args) = @_;
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+    my $rm_name = $cfg_XML->getOpt('name_rm');    
+    my $rm_list = $self->list(node_name => $rm_name);
+
+    $self->vms_operation(vm_names => $rm_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+}
+
+sub reset_computenodes {
+    my ($self, %args) = @_;
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+    my $cn_name = $cfg_XML->getOpt('name_cn');    
+    my $cn_list = $self->list(node_name => $cn_name);
+
+    $self->vms_operation(vm_names => $cn_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+}
+
+sub reset_namenodes {
+    my ($self, %args) = @_;
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+    my $nn_name = $cfg_XML->getOpt('name_nn');    
+    my $nn_list = $self->list(node_name => $nn_name);
+
+    $self->vms_operation(vm_names => $nn_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+}
+
+sub reset_datanodes {
+    my ($self, %args) = @_;
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+    my $dn_name = $cfg_XML->getOpt('name_dn');    
+    my $dn_list = $self->list(node_name => $dn_name);
+
+    $self->vms_operation(vm_names => $dn_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+
+}
+
+
+sub nodemanager_operation {
+    my ($self, %args) = @_;
+    my ($operation, $msg) = @args{'operation', 'msg'};
+    my $vm_names = $self->list();
+    $self->batch_vms_operation(vm_names => $vm_names, operation => $operation, msg => $msg);
+}
+
+sub vms_operation {
+    my ($self, %args) = @_;
+    my ($vm_names, $operation, $msg) = @args{'vm_names', 'operation', 'msg'};
+    my $vc = $self->{'vc'};
+    my @vms = map {$vc->get_vm($_)} @$vm_names;
+    foreach my $vm (@vms) {
+        print $vm->name . ":" . $msg . "...";
+        eval
+        {
+            $operation->($vm);
+        };
+        if ($@) {
+	    print "already power on.\n"
+	} else {	
+            print "done.\n"
+	}
+    }
+}
+
+sub single_vm_operation {
+    my ($self, %args) = @_;
+    print ("Debug: single_vm_operation. \n");
+    my ($vm_name, $operation, $msg) = @args{'vm_name', 'operation', 'msg'};
+    my $vc = $self->{'vc'};
+    print ("Debug: Before get vm name: ".$vm_name."\n");
+    my $vm = $vc->get_vm($vm_name);
+    print ("Debug: After get vm name: ".$vm_name."\n");
+    print $vm->name . ":" . $msg . "...";
+    eval
+    {
+        $operation->($vm);
+    };
+    if ($@) {
+	print "already power on.\n"
+    } else {	
+        print "done.\n"
+    }
+}
+
 sub poweroff {
     my ($self, %args) = @_;
     $self->all_vms_operation(operation => sub {$_[0]->PowerOffVM();}, msg => 'poweroff');
@@ -774,8 +886,6 @@ sub fast_provision_each_role {
     map {$self->vm_del($_)} @$del_vms;
 }
 
-
-
 sub list_template {
     my ($self, %args) = @_;
     my $template_name = $args{'template_name'};
@@ -791,7 +901,6 @@ sub list_template {
     return @template_names;
 }
 
-
 sub vm_fast_new {
     my ($self, %args) = @_;
     my $vm_name = $args {'vm_name'};
@@ -800,25 +909,12 @@ sub vm_fast_new {
     print $vm_name . ':' . 'create...';
 
 
-    #print ("\n\n\n\n");
-
-    #print ("vm_name: ".$vm_name."\n");
-    #print ("template_name: ".$template_name."\n");
-    #print ("\n\n\n\n");
     $vc->linkedclone(vm_name_source => $template_name, vm_name_destination => $vm_name);
     print "done.\n"
 }
 
-
-
-
 sub test {
     my ($self, %args) = @_;
-#    my $vc = $self->{'vc'};
-    # $vc->vmrun(vm_name => 'hadoop.0', operation_type => 'copyFileFromHostToGuest', rest_args => 'Makefile /Makefile');
-    # print $vc->vix_popen('hadoop.0', 'ifconfig eth0|tee');
-#    print $vc->configure_ip('hadoop.0');
-#	print $vc->vix_popen('hadoop.0', 'hostname');
 	print $self->getNameNodeIP();
 	print"\n";
 }
@@ -833,7 +929,75 @@ sub getVmxPathByVmName(){
 	my $vmxPath = $vm_view->config->files->vmPathName;
 	return $vmxPath;	
 }
-sub gen_xml_site{
+
+sub gen_ip_host_map {
+    my($self, $file, %ip_host_mapping) = @_;
+    if(open(HOST_MAPPING,">".$file)) {
+
+        foreach my $ip (keys(%ip_host_mapping)) {
+            print (HOST_MAPPING $ip_host_mapping{$ip}."    ".$ip."\n");
+        }
+
+        close HOST_MAPPING;
+    } else {
+        die ("\n cannot generate host-ip mapping.\n");
+    }
+
+}
+
+sub write_to_file {
+    my($self, $file, $str) = @_;
+    if(open(FILE_PATH,">".$file)) {
+            print (FILE_PATH $str);
+        close FILE_PATH;
+    } else {
+        die ("\n cannot write ".$str." to file: ".$file."\n");
+    }
+}
+
+sub gen_network_interfaces {
+    my($self,$file,$ip) = @_;
+    print $ip."\n";
+    if(open(NET_INT,">".$file)) {
+	print(NET_INT "auto lo"."\n".
+	    'iface lo inet loopback'."\n\n".
+	    'auto eth0'."\n".
+	    'iface eth0 inet dhcp'."\n\n".
+	    'auto eth1'."\n".
+	    'iface eth1 inet static'."\n".
+	    'address '.$ip."\n".
+	    'netmask 255.255.255.0'."\n".
+	    'network 192.168.1.0'."\n".
+	    'broadcast 192.168.1.255'."\n".
+	    'gateway 192.168.1.254'."\n");
+        close NET_INT;
+    }
+	else {
+	    die("\ncannot generate network interfaces\n");
+	}
+}
+
+sub gen_fstab {
+    my($self,$file,$ip) = @_;
+    if(open(FSTAB,">".$file)){
+	print(FSTAB ''."\n".
+        'proc            /proc           proc    nodev,noexec,nosuid 0       0'."\n".
+        '# / was on /dev/sda1 during installation'."\n".
+        'UUID=aee3605e-a560-43ec-a639-1f7cbe733455 /               ext4    errors=remount-ro 0       1'."\n".
+        '# swap was on /dev/sda5 during installation'."\n".
+        'UUID=db6406a2-d9d0-4751-abdf-ff1af23f6bd7 none            swap    sw              0       0'."\n".
+        '/dev/fd0        /media/floppy0  auto    rw,user,noauto,exec,utf8 0       0'."\n".
+        $ip.':/tmp/nm-local-dir  /tmp/nm-local-dir       nfs4    _netdev,auto    0       0'."\n".
+        $ip.':/tmp/logs  /tmp/logs       nfs4    _netdev,auto    0       0'."\n".
+        $ip.':/usr/local/hadoop  /usr/local/hadoop       nfs4    _netdev,auto    0       0'."\n");
+        close FSTAB;
+    } else {
+        die ("\ncannot generate fs tab\n");
+    }
+}
+
+
+sub gen_xml_site {
 	my($self,$file,$ip) = @_;
 	if(open(CORE_XML,">".$file))
     {
@@ -846,7 +1010,7 @@ sub gen_xml_site{
 	               '        <value>hdfs://'.$ip.':9000</value>'."\n".
 	               '        <final>true</final>'."\n".
 	               '    </property>'."\n".
-	               '</configuration>'."\n"												       );
+	               '</configuration>'."\n");
 	close CORE_XML;
 	}
 	else{
@@ -1009,16 +1173,188 @@ sub gen_xml_hdfs{
 			);
 		close HDFS_XML;
 	}
-	else{
+	else {
 		die("\ncannot generate hdfs-site.xml\n");
 	}
 }
 
+sub deploy_new {
+    print ("Start deploying...\n");
 
+    my ($self, %args) = @_;
+
+    my $vc = $self->{'vc'};
+    my $host_num = $vc->get_host_num();
+
+    my %ip_host_mapping = ("localhost","127.0.0.1");
+
+    # Get all nodes in cluster into the list.
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    my @cluster_names;
+    # Resource Manager
+    my $rm_name = $cfg_XML->getOpt('name_rm');    
+    my $rm_list = $self->list(node_name => $rm_name);
+    my $increment = 1; 
+
+    foreach (@$rm_list) {
+        my $rm_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$rm_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    # Name Node
+    my $nn_name = $cfg_XML->getOpt('name_nn');
+    my $nn_list = $self->list(node_name => $nn_name);
+        
+    foreach (@$nn_list) {
+        my $nn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$nn_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    # Data Node
+    my $dn_name = $cfg_XML->getOpt('name_dn');
+    my $dn_list = $self->list(node_name => $dn_name);
+        
+    foreach (@$dn_list) {
+        my $dn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$dn_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    # Node Manager
+    my $nm_name = $cfg_XML->getOpt('name_nm');
+    my $nm_list = $self->list(node_name => $nm_name);
+        
+    foreach (@$nm_list) {
+        my $nm_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$nm_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    # Compute Node
+    my $cn_name = $cfg_XML->getOpt('name_cn');
+    my $cn_list = $self->list(node_name => $cn_name);
+   
+    foreach (@$cn_list) {
+        my $cn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$cn_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    foreach my $host (keys(%ip_host_mapping)) {
+        print $host."    ".$ip_host_mapping{$host}."\n";
+    }
+
+    $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
+
+    #my @reset_pids;
+    
+    # Handle nodemanager first for nfs server boot up ready.
+    foreach (@$nm_list) {
+        $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
+        #defined (my $pid=fork()) or die "Fork process failed! \n";
+        #push (@reset_pids, $pid);
+        #unless ($pid) {
+            #reset_vm($_);
+        #}
+    }
+    #$self->reset_nodemanagers();
+
+    # Handle resourcemanager
+    foreach (@$rm_list) {
+        $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
+    }
+    #$self->reset_resourcemanagers(); 
+
+    # Handle namenode
+    foreach (@$nn_list) {
+        $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
+    }
+    #$self->reset_namenodes();
+
+    # Handle datanode
+    foreach (@$dn_list) {
+        $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
+    }
+    sleep(20);
+    $self->reset();
+
+    my $index = 0;
+    # Handle computenode
+    my @node_managers = @$nm_list;
+    foreach (@$cn_list) {
+        $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
+        my $indent = $index % $host_num;
+        my $peer_nm = $node_managers[$indent];
+        #print ("Debug: indent is: ".$indent." ,peer_nm is: ".$peer_nm."\n");
+        $self-> handle_nfs_client($_, $ip_host_mapping{$self->remove_underscore($peer_nm)});
+        $index ++;
+    }
+    sleep(20); 
+    $self->reset_computenodes();
+
+    #foreach (@reset_pids) {
+     #   waitpid($_, 0);
+    #}
+
+
+
+}
+
+sub deploy_new_2 {
+
+
+
+}
+
+sub remove_underscore {
+    my ($self, $vm_name)=@_;
+    my $vm_hostname = $vm_name;
+    $vm_hostname =~ tr/_//d;
+    return $vm_hostname;
+}
+
+sub handle_vm_network {
+    
+    my ($self, $vm_name, $vm_ip) =@_;
+
+    #print ("Debug: handle network for vm: ".$vm_name."\n");
+    my $vc = $self->{'vc'};
+
+    # handle hosts
+    $vc->vix_put_file($vm_name,'./conf/general/hosts', '/etc/hosts');
+
+    # handle hostname 
+    my $tmp_dir_path = './conf/general/'.$vm_name;
+    my $cmd_create_tmp = "mkdir -p ".$tmp_dir_path;        
+    `$cmd_create_tmp`;
+    # host name is vm name after removing "_"
+    $self->write_to_file($tmp_dir_path.'/hostname', $self->remove_underscore($vm_name)."\n");
+    $vc->vix_put_file($vm_name, $tmp_dir_path.'/hostname', '/etc/hostname');
+    
+    # handle network interface
+    $self->gen_network_interfaces('./conf/tmp/interfaces', $vm_ip);
+    $vc->vix_put_file($vm_name,'./conf/tmp/interfaces', '/etc/network/interfaces');
+
+    # cleanup nic cache
+    $vc->vix_delete_file($vm_name, '/etc/udev/rules.d/70-persistent-net.rules');
+    #$cluster->reset_vm();
+    #reset vm
+}
+
+sub handle_nfs_client {
+    my ($self, $vm_name, $node_manager_ip) =@_;
+    #print ("Debug: handle_nfs_client: ".$node_manager_ip."\n");
+    my $vc = $self -> {'vc'}; 
+    $self ->gen_fstab('./conf/tmp/fstab', $node_manager_ip);
+    $vc->vix_put_file($vm_name, './conf/tmp/fstab', '/etc/fstab');
+
+}
 
 
 sub deploy {
-    #print "Wait vmtools startup ...\n";
     my ($self, %args) = @_;
 	my $vm_list_ref = $self->list();
 	my @vm_list = @$vm_list_ref;	
@@ -1048,16 +1384,9 @@ sub deploy {
 	foreach my $vmname (@vm_list){
 		my $name = $vmname;
 		print("\nGetting IP of VM $name ... ");
-#TODO: after encapsulate vmrun, this get ip func may need to modify
-#	print "$guest_user"." "."$guest_passwd"."\n";
+	
 	my $ip = $vc->configure_ip($name);
-#		my	$ip = VM::get_ip_by_name(name => $name,
-#								vc_url => $vc_url,
-#								hostuser => $hostuser,
-#								hostpasswd => $hostpasswd,
-#								guest_user => $guest_user,
-#								guest_passwd => $guest_passwd
-#								);
+
 		if($ip){
 		   	print("$ip.\n");
 		}								
@@ -1095,8 +1424,7 @@ sub deploy {
 	print" OK.\n";	
 
 
-	#copy file "masters" and "slaves" to namenode and jobtracker
-				
+	#copy file "masters" and "slaves" to namenode and jobtracker				
 	foreach my $vmname ($vm_list[0],$vm_list[1]){
 #		my $name = $vmname;
 		my $role;
@@ -1110,24 +1438,13 @@ sub deploy {
 		}
 		print("\nCopy \"masters\" and \"slaves\" files to VM $vmname ($role)... ");
 		#0.23 only
-		#$vc->vix_put_file($vmname,'./masters',$hadoop_path.'/conf/masters');
-
-#		my $vmpath = $vc->get_vmx_path($name); 
-#		print("\nCopy \"masters\" and \"slaves\" files to VM $name ... ");
-#		$cmd = "vmrun -T vc -h ".$vc_url." -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' copyFileFromHostToGuest "."\"$vmpath\" ".'./masters '.$hadoop_path.'/conf/masters';
-#		print $cmd."\n";
-#		@output = `$cmd`;
-#		print @output;
 		print ("... ");
 		$vc->vix_put_file($vmname,'./slaves',$hadoop_path.'/conf/slaves');
                 #0.23 only
 		$vc->vix_put_file($vmname,'./slaves',$hadoop_path.'/etc/hadoop/slaves');
-#		$cmd = "vmrun -T vc -h ".$vc_url." -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' copyFileFromHostToGuest "."\"$vmpath\" ".'./slaves '.$hadoop_path.'/conf/slaves';
-#		print $cmd."\n";
-#		@output = `$cmd`;
-#		print @output;
 		print ("OK.\n");
 	}
+
 	#copy xml files to all nodes
 	foreach my $vmname (@vm_list){
 		my $role;
@@ -1145,13 +1462,6 @@ sub deploy {
 		$vc->vix_put_file($vmname,'./core-site.xml',$hadoop_path.'/conf/core-site.xml');
 
 		$vc->vix_put_file($vmname,'./core-site.xml',$hadoop_path.'/etc/hadoop/core-site.xml');
-#		my $name = $vmname;
-#		my $vmpath = $vc->get_vmx_path($name);
-#		print("\nCopy XML files to VM $name ... ");
-#		$cmd = "vmrun -T vc -h ".$vc_url." -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' copyFileFromHostToGuest "."\"$vmpath\" ".'./core-site.xml '.$hadoop_path.'/conf/core-site.xml';
-#		print $cmd."\n";
-#		@output = `$cmd`;
-#		print @output;
 
 		print ("... ");
 		#0.23 only
@@ -1164,10 +1474,6 @@ sub deploy {
 		#TODO iptables is deafult to be disabled.
 		$vc->vmrun(vm_name=>$vmname,operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"cd /tmp;rm -rf hadoop*;service iptables stop;\"");
 
-#		$cmd = "vmrun -T vc -h ".$vc_url." -u \'".$hostuser."\' -p \'".$hostpasswd. "\' -gu \'".$guest_user."\' -gp \'".$guest_passwd."\' copyFileFromHostToGuest "."\"$vmpath\" ".'./mapred-site.xml '.$hadoop_path.'/conf/mapred-site.xml';
-#		print $cmd."\n";
-#		@output = `$cmd`;
-#		print @output;
 
 		#0.23
 	        $self->gen_xml_yarn('./yarn-site.xml',$ip_list{$vmname}, $ip_list{$vm_list[1]});
@@ -1185,7 +1491,7 @@ sub deploy {
 	unlink "./core-site.xml";
 	unlink "./hdfs-site.xml";
 	print(" OK.\n");
-#	print("\nDeploy complete\n");
+	
 	print("\nGenerate hosts files for nodes ...\n");
 	
 	my $hosts="127.0.0.1 localhost.localdomain localhost\n";
@@ -1295,20 +1601,12 @@ sub deploy {
         ######################
 
 	print("vHadoop cluster is successfully deployed, starting the hadoop service ...\n");
-#	my $vmxPath_namenode = $vc->get_vmx_path($vm_list[0]);
-	#$vc->vmrun(vm_name=>$vm_list[0],operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"$hadoop_path/bin/hadoop namenode -format;$hadoop_path/bin/start-dfs.sh;\"");
 	#0.23 only
-        #Elastic Only
-	#$vc->vmrun(vm_name=>$vm_list[0],operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"source /root/.bashrc; $hadoop_path/bin/hadoop namenode -format;$hadoop_path/sbin/start-dfs.sh;\"");
 	print "starting namenode and datanodes";
 	$vc->vmrun(vm_name=>$vm_list[0],operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"source /root/.bashrc; $hadoop_path/bin/hadoop namenode -format;$hadoop_path/sbin/hadoop-daemon.sh start namenode; $hadoop_path/sbin/hadoop-daemon.sh start datanode;\"");
 
 	print " ...\n";
 	#0.23 only
-	#$vc->vmrun(vm_name=>$vm_list[1],operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"$hadoop_path/bin/start-mapred.sh;\"");
-	#uncomment soon
-        #Elastic Only
-        #$vc->vmrun(vm_name=>$vm_list[1],operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"source /root/.bashrc; $hadoop_path/bin/start-all.sh;\"");
 
         print "starting resourcemanager ";
         $vc->vmrun(vm_name=>$vm_list[1],operation_type=>'runScriptInGuest',rest_args=>"/bin/bash \"source /root/.bashrc; $hadoop_path/bin/yarn-daemon.sh start resourcemanager; $hadoop_path/sbin/hadoop-daemon.sh start datanode;\"");
