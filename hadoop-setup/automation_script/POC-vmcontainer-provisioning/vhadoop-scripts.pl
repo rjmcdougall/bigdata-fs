@@ -108,6 +108,9 @@ sub main {
     } elsif($operation eq 'deploy'){
         $cluster->poweron();
 	$cluster->deploy_new();
+    } elsif($operation eq 'debug'){
+        #$cluster->yarn_config();
+        $cluster->generate_credential();
     } elsif($operation eq 'test'){
 	$cluster->test();
     } elsif ($operation eq 'destroy'){

@@ -52,6 +52,32 @@ sub vmrun {
     print $output;
 }
 
+
+sub vmrun_new {
+    my ($self, %args) = @_;
+    my ($vm_name, $operation_type, $rest_args) = @args{'vm_name', 'operation_type', 'rest_args'};
+    my ($url, $username, $password) = ($self->{'url'}, $self->{'username'}, $self->{'password'});
+
+    $url =~ /(.*)\/vimService/;
+    $url = $1;
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    # different here with "vmrun"
+    my $guest_username = $cfg_XML->getOpt('template_dd_username');
+    my $guest_password = $cfg_XML->getOpt('template_dd_password');
+
+    my $vmx_path = $self->get_vmx_path($vm_name);
+    my $cmd = "vmrun -T vc -h '$url' -u '$username' -p '$password' -gu '$guest_username' -gp '$guest_password' $operation_type '$vmx_path' $rest_args";
+    print 'Debug: vmrun command:  ' . $cmd . "\n";
+    my $output=`$cmd`;
+    print $output;
+}
+
+sub vix_put_file_new {
+    my ($self, $vm_name, $host_file, $guest_file) = @_;
+    $self->vmrun_new(vm_name => $vm_name, operation_type => 'copyFileFromHostToGuest', rest_args => "'$host_file' '$guest_file'");
+}
+
 sub vix_put_file {
     my ($self, $vm_name, $host_file, $guest_file) = @_;
     $self->vmrun(vm_name => $vm_name, operation_type => 'copyFileFromHostToGuest', rest_args => "'$host_file' '$guest_file'");
@@ -1018,6 +1044,176 @@ sub gen_xml_site {
 	}
 }
 
+
+sub gen_yarn_site {
+	my($self,$file,$rm_hostname, $nm_hostname) = @_;
+	if(open(YARN_XML,">".$file))
+    {
+	print(YARN_XML 
+'<?xml version="1.0"?>
+<configuration>
+
+<!-- Site specific YARN configuration properties -->
+  <property>
+    <name>yarn.resourcemanager.resource-tracker.address</name>
+
+    <description>host is the hostname of the resource manager and
+    port is the port on which the NodeManagers contact the Resource Manager.
+    </description>
+  </property>
+
+  <property>
+    <name>yarn.resourcemanager.scheduler.address</name>
+    <value>'.$rm_hostname.':54313</value>
+    <description>host is the hostname of the resourcemanager and port is the port
+    on which the Applications in the cluster talk to the Resource Manager.
+    </description>
+  </property>
+
+  <property>
+    <name>yarn.resourcemanager.scheduler.class</name>
+    <value>org.apache.hadoop.yarn.server.resourcemanager.scheduler.capacity.CapacityScheduler</value>
+    <description>In case you do not want to use the default scheduler</description>
+  </property>
+
+  <property>
+    <name>yarn.resourcemanager.address</name>
+    <value>'.$rm_hostname.':54311</value>
+    <description>the host is the hostname of the ResourceManager and the port is the port on
+    which the clients can talk to the Resource Manager. </description>
+  </property>
+
+  <property>
+    <name>yarn.nodemanager.local-dirs</name>
+    <value></value>
+    <description>the local directories used by the nodemanager</description>
+  </property>
+
+  <property>
+    <name>yarn.nodemanager.address</name>
+    <value>'.$nm_hostname.':54312</value>
+    <description>the nodemanagers bind to this port</description>
+  </property>
+
+  <property>
+    <name>yarn.nodemanager.resource.memory-mb</name>
+    <value>10240</value>
+    <description>the amount of memory on the NodeManager in GB</description>
+  </property>
+ <property>
+    <name>yarn.nodemanager.remote-app-log-dir</name>
+    <value>/app-logs</value>
+    <description>directory on hdfs where the application logs are moved to </description>
+  </property>
+
+   <property>
+    <name>yarn.nodemanager.log-dirs</name>
+    <value></value>
+    <description>the directories used by Nodemanagers as log directories</description>
+  </property>
+
+  <property>
+    <name>yarn.nodemanager.aux-services</name>
+    <value>mapreduce.shuffle</value>
+    <description>shuffle service that needs to be set for Map Reduce to run </description>
+  </property>
+
+  <property>
+    <name>yarn.nodemanager.aux-services.mapreduce.shuffle.class</name>
+    <value>org.apache.hadoop.mapred.ShuffleHandler</value>
+  </property>
+
+  <property>
+    <name>yarn.resourcemanager.resource-tracker.address</name>
+    <value>'.$rm_hostname.':8025</value>
+  </property>
+
+
+</configuration>');
+        close YARN_XML;
+	}
+	else{
+	    die("\ncannot generate yarn-site.xml\n");
+	}
+}
+
+sub gen_core_site {
+	my($self,$file,$nn_hostname) = @_;
+	if(open(CORE_XML,">".$file))
+    {
+	print(CORE_XML 
+'<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+
+<configuration>
+  <property>
+    <name>fs.default.name</name>
+    <value>hdfs://'.$nn_hostname.':54310</value>
+    <description>The name of the default file system.  Either the
+      literal string "local" or a host:port for NDFS.
+    </description>
+    <final>true</final>
+  </property>
+
+  <property>
+    <name>fs.trash.interval</name>
+    <value>360</value>
+    <description>Number of minutes between trash checkpoints.
+      If zero, the trash feature is disabled.
+    </description>
+  </property>
+
+  <property>
+    <name>hadoop.security.authentication</name>
+    <value>simple</value>
+    <description>
+      Set the authentication for the cluster. Valid values are: simple or
+      kerberos.
+    </description>
+  </property>
+
+  <property>
+    <name>hadoop.security.authorization</name>
+    <value>false</value>
+    <description>
+      Enable authorization for different protocols.
+    </description>
+  </property>
+
+  <property>
+    <name>hadoop.security.groups.cache.secs</name>
+    <value>14400</value>
+  </property>
+
+  <property>
+    <name>hadoop.http.filter.initializers</name>
+    <value>org.apache.hadoop.http.lib.StaticUserWebFilter</value>
+  </property>
+
+</configuration>');
+	close CORE_XML;
+	}
+	else{
+	    die("\ncannot generate core-site.xml\n");
+	}
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 sub gen_xml_mapred{
 	my($self,$file,$ip)=@_;
 	if(open(MAPRED_XML,">".$file))
@@ -1216,10 +1412,11 @@ sub deploy_new {
     # Data Node
     my $dn_name = $cfg_XML->getOpt('name_dn');
     my $dn_list = $self->list(node_name => $dn_name);
-        
+    #my $slave_str;
     foreach (@$dn_list) {
         my $dn_hostname = $self->remove_underscore($_);
         $ip_host_mapping{$dn_hostname} = "192.168.1.".$increment;
+        #$slave_str = $slave_str.$dn_hostname."\n";
         $increment++; 
     }
 
@@ -1243,11 +1440,10 @@ sub deploy_new {
         $increment++; 
     }
 
-    foreach my $host (keys(%ip_host_mapping)) {
-        print $host."    ".$ip_host_mapping{$host}."\n";
-    }
-
     $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
+
+
+    # Handle network settings:
 
     #my @reset_pids;
     
@@ -1303,14 +1499,241 @@ sub deploy_new {
 
 }
 
-sub deploy_new_2 {
+sub yarn_config {
 
+    print ("Start YARN config...\n");
 
+    my ($self, %args) = @_;
+
+    my $vc = $self->{'vc'};
+    my $host_num = $vc->get_host_num();
+
+    my %ip_host_mapping = ("localhost","127.0.0.1");
+
+    # Get all nodes in cluster into the list.
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    my @cluster_names;
+    # Resource Manager
+    my $rm_name = $cfg_XML->getOpt('name_rm');    
+    my $rm_list = $self->list(node_name => $rm_name);
+    my $increment = 1; 
+
+    my $rm_hostname;
+    foreach (@$rm_list) {
+        $rm_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$rm_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    # Name Node
+    my $nn_name = $cfg_XML->getOpt('name_nn');
+    my $nn_list = $self->list(node_name => $nn_name);
+        
+    my $nn_hostname;
+    foreach (@$nn_list) {
+        $nn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$nn_hostname} = "192.168.1.".$increment;
+        
+	$self->gen_core_site('./conf/general/core-site.xml',$nn_hostname);
+        $increment++; 
+    }
+
+    # Data Node
+    my $dn_name = $cfg_XML->getOpt('name_dn');
+    my $dn_list = $self->list(node_name => $dn_name);
+    my $hdfs_slaves="";    
+    foreach (@$dn_list) {
+        my $dn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$dn_hostname} = "192.168.1.".$increment;
+        $hdfs_slaves = $hdfs_slaves.$dn_hostname."\n";
+        $increment++; 
+    } 
+    $self->write_to_file('./conf/nn/slaves', $hdfs_slaves);
+
+    # Node Manager
+    my $nm_name = $cfg_XML->getOpt('name_nm');
+    my $nm_list = $self->list(node_name => $nm_name);
+    my $nm_hostname;
+    my $mapred_slaves="";    
+    foreach (@$nm_list) {
+        $nm_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$nm_hostname} = "192.168.1.".$increment;
+        $mapred_slaves=$mapred_slaves.$nm_hostname."\n";
+
+        my $nm_host_path = './conf/nm/'.$nm_hostname;
+        my $cmd_create_nm = "mkdir -p ".$nm_host_path;        
+        `$cmd_create_nm`;
+	$self->gen_yarn_site($nm_host_path.'/yarn-site.xml',$rm_hostname, $nm_hostname);
+        $increment++; 
+    }
+    $self->write_to_file('./conf/rm/slaves', $mapred_slaves);
+
+    # Compute Node
+    my $cn_name = $cfg_XML->getOpt('name_cn');
+    my $cn_list = $self->list(node_name => $cn_name);
+   
+    foreach (@$cn_list) {
+        my $cn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$cn_hostname} = "192.168.1.".$increment;
+        $increment++; 
+    }
+
+    foreach my $host (keys(%ip_host_mapping)) {
+        print $host."    ".$ip_host_mapping{$host}."\n";
+    }
+
+    $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
+
+    # Above is just for repeating and general xml files.
+    ###########################################################################
+    # push slaves, core-site.xml, yarn-site.xml.
+    my $hadoop_path = $cfg_XML->getOpt('template_hadoop_path');
+
+    foreach (@$rm_list) {
+        $vc->vix_put_file_new($_, './conf/rm/slaves', $hadoop_path.'/conf/slaves');
+        $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
+        $vc->vix_put_file_new($_, './conf/nm/'.$nm_hostname.'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
+    }
+
+    foreach (@$nn_list) {
+        $vc->vix_put_file_new($_, './conf/nn/slaves', $hadoop_path.'/conf/slaves');
+        $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
+        $vc->vix_put_file_new($_, './conf/nm/'.$nm_hostname.'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
+    }
+
+    foreach (@$dn_list) {
+        $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
+        $vc->vix_put_file_new($_, './conf/nm/'.$nm_hostname.'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
+    }
+
+    foreach (@$nm_list) {
+        $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
+        $vc->vix_put_file_new($_, './conf/nm/'.$self->remove_underscore($_).'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
+    }
+
+    ###########################################################################
+    # Now, doing credential.
 
 }
 
+
+
+sub generate_credential {
+    print ("Start deploying...\n");
+
+    my ($self, %args) = @_;
+
+    my $vc = $self->{'vc'};
+    my $host_num = $vc->get_host_num();
+
+    my %ip_host_mapping = ("localhost","127.0.0.1");
+
+    # Get all nodes in cluster into the list.
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    my @cluster_names;
+    # Resource Manager
+    my $rm_name = $cfg_XML->getOpt('name_rm');    
+    my $rm_list = $self->list(node_name => $rm_name);
+    my $increment = 1; 
+
+    foreach (@$rm_list) {
+        $self->cleanup_ssh($_);
+        my $rm_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$rm_hostname} = "192.168.1.".$increment;
+        $increment++;
+        $self->get_ssh_key($_, "./conf/rm/id_rsa.pub"); 
+    }
+
+    # Name Node
+    my $nn_name = $cfg_XML->getOpt('name_nn');
+    my $nn_list = $self->list(node_name => $nn_name);
+        
+    foreach (@$nn_list) {
+        $self->cleanup_ssh($_);
+        my $nn_hostname = $self->remove_underscore($_);
+        $ip_host_mapping{$nn_hostname} = "192.168.1.".$increment;
+        $increment++; 
+        $self->get_ssh_key($_, "./conf/nn/id_rsa.pub"); 
+    }
+
+    # Data Node
+    my $dn_name = $cfg_XML->getOpt('name_dn');
+    my $dn_list = $self->list(node_name => $dn_name);
+    #my $slave_str;
+    foreach (@$dn_list) {
+        $self->cleanup_ssh($_);
+        my $dn_hostname = $self->remove_underscore($_);
+        my $current_ip = "192.168.1.".$increment;
+        $ip_host_mapping{$dn_hostname} = $current_ip;
+        $increment++;
+
+
+        my $dn_host_path = './conf/dn/'.$dn_hostname;
+        my $cmd_create_dn = "mkdir -p ".$dn_host_path;        
+        `$cmd_create_dn`;
+
+        $self->put_authorized_key($_, "./conf/nn/id_rsa.pub"); 
+        $self->get_known_hosts($_, $current_ip, './conf/dn/'.$dn_hostname.'/known_hosts');
+        my @nn_all = @$nn_list;
+        $self->push_known_hosts($nn_all[0], './conf/dn/'.$dn_hostname.'/known_hosts')
+    }
+
+    # Node Manager
+    my $nm_name = $cfg_XML->getOpt('name_nm');
+    my $nm_list = $self->list(node_name => $nm_name);
+        
+    foreach (@$nm_list) {
+        $self->cleanup_ssh($_);
+        my $nm_hostname = $self->remove_underscore($_);
+        my $current_ip = "192.168.1.".$increment;
+        $ip_host_mapping{$nm_hostname} = $current_ip;
+        $increment++; 
+        $self->get_ssh_key($_, './conf/nm/'.$nm_hostname.'/id_rsa.pub'); 
+        $self->put_authorized_key($_, "./conf/rm/id_rsa.pub"); 
+        $self->get_known_hosts($_, $current_ip, './conf/nm/'.$nm_hostname.'/known_hosts');
+        my @rm_all = @$rm_list;
+        $self->push_known_hosts($rm_all[0], './conf/nm/'.$nm_hostname.'/known_hosts');
+    }
+
+    # Compute Node
+    my $cn_name = $cfg_XML->getOpt('name_cn');
+    my $cn_list = $self->list(node_name => $cn_name);
+   
+    my $index = 0;
+
+    foreach (@$cn_list) {
+        $self->cleanup_ssh($_);
+        my $peer_index = $index % $host_num;
+        my $cn_hostname = $self->remove_underscore($_);
+        my $current_ip = "192.168.1.".$increment;
+        $ip_host_mapping{$cn_hostname} = $current_ip;
+        $increment++;
+        
+        my @nm_all = @$nm_list;
+ 
+        my $cn_host_path = './conf/cn/'.$cn_hostname;
+        my $cmd_create_cn = "mkdir -p ".$cn_host_path;        
+        `$cmd_create_cn`;
+        $self->put_authorized_key($_, './conf/nm/'.$self->remove_underscore($nm_all[$peer_index]).'/id_rsa.pub'); 
+        $self->get_known_hosts($_, $current_ip, './conf/cn/'.$cn_hostname.'/known_hosts');
+        $self->push_known_hosts($nm_all[$peer_index], './conf/cn/'.$cn_hostname.'/known_hosts');
+
+        $index++;
+    }
+
+    $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
+
+
+    # Handle network settings:
+}
+
+
+
+
 sub remove_underscore {
-    my ($self, $vm_name)=@_;
+    my ($self, $vm_name) = @_;
     my $vm_hostname = $vm_name;
     $vm_hostname =~ tr/_//d;
     return $vm_hostname;
@@ -1353,6 +1776,81 @@ sub handle_nfs_client {
 
 }
 
+sub get_ssh_key {
+    my ($self, $vm_name, $file_path) = @_;
+
+    my $vc = $self -> {'vc'}; 
+    $vc->vmrun_new(vm_name => $vm_name, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'source /home/hduser/.bashrc; rm -if ~/.ssh/id_rsa* ;ssh-keygen -t rsa -P \"\" -f ~/.ssh/id_rsa'");
+    if ($? != 0) {
+        die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
+    }
+    $vc->vix_get_file($vm_name, '/home/hduser/.ssh/id_rsa.pub', $file_path);
+}
+sub cleanup_ssh {
+    my ($self, $vm_name) = @_;
+    
+    my $cmd = "touch /tmp/known_hosts; touch /tmp/authorized_keys";
+    `$cmd`; 
+    my $vc = $self -> {'vc'}; 
+    $vc->vix_put_file_new($vm_name, '/tmp/authorized_keys', '/home/hduser/.ssh/authorized_keys');
+    $vc->vix_put_file_new($vm_name, '/tmp/known_hosts', '/home/hduser/.ssh/known_hosts');
+    if ($? != 0) {
+        die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
+    }
+}
+
+sub push_known_hosts {
+    my ($self, $vm_name, $file_path) = @_;
+
+    my $vc = $self -> {'vc'}; 
+
+    $vc->vix_put_file_new($vm_name, $file_path, "/home/hduser/.ssh/known_host");
+    $vc->vmrun_new(vm_name => $vm_name, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'cat /home/hduser/.ssh/known_host >> /home/hduser/.ssh/known_hosts'");
+}
+
+sub get_known_hosts {
+    my ($self, $vm_name, $vm_ip, $file_path) = @_;
+
+    my $vc = $self -> {'vc'}; 
+    my $tmp_rsa_key;
+
+    my $tmp_file_path = './conf/tmp/ssh_host_rsa_key.pub';
+    $vc->vix_get_file($vm_name, '/etc/ssh/ssh_host_rsa_key.pub', $tmp_file_path);
+
+		if (open(RSA_FILE,"<",$tmp_file_path)){
+   			my @tmp_key = <RSA_FILE>;
+                        my @a = split (" ", $tmp_key[0]);
+                        #tricky here. remove last segment
+   			$tmp_rsa_key = $a[0]." ".$a[1];
+   		
+   			close RSA_FILE;
+		}
+	        
+	        if (open(GENERATE_KNOWN_HOST,">",$file_path)){
+   			print(GENERATE_KNOWN_HOST $vm_ip." ".$tmp_rsa_key."\n");
+   			print(GENERATE_KNOWN_HOST $self->remove_underscore($vm_name)." ".$tmp_rsa_key."\n");
+   			close GENERATE_KNOWN_HOST;
+		}		
+	
+    #$vc->vmrun_new(vm_name => $vm_name, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'source /home/hduser/.bashrc; rm -if ~/.ssh/id_rsa* ;ssh-keygen -t rsa -P \"\" -f ~/.ssh/id_rsa'");
+    #if ($? != 0) {
+    #    die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
+    #}
+    #$vc->vix_get_file($vm_name, '/home/hduser/.ssh/id_rsa.pub', $file_path);
+}
+
+sub put_authorized_key {
+    my ($self, $vm_name, $file_path) = @_;
+
+    my $vc = $self -> {'vc'};
+    $vc->vix_put_file_new($vm_name, $file_path, "/home/hduser/.ssh/id_rsa.pub");
+
+ 
+    $vc->vmrun_new(vm_name => $vm_name, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'cat /home/hduser/.ssh/id_rsa.pub >> /home/hduser/.ssh/authorized_keys'");
+    if ($? != 0) {
+        die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
+    }
+}
 
 sub deploy {
     my ($self, %args) = @_;
@@ -1666,6 +2164,8 @@ sub getOpt{
 		$optName =~ /template_dd_url/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='yarnNode']/url"));last SWITCH;};
 		$optName =~ /^template_dd_hadoop_path$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='yarnNode']/hadoop_path"));last SWITCH;};
 
+		$optName =~ /^template_dd_username$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='yarnNode']/guestUserName"));last SWITCH;};
+		$optName =~ /^template_dd_password$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='yarnNode']/guestPassword"));last SWITCH;};
 		$optName =~ /template_nm_url/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='nodeManager']/url"));last SWITCH;};
 		$optName =~ /^template_nm_hadoop_path$/ && do{$rev = ($self->{'doc'}->find("/cluster/templates/template[name='nodeManager']/hadoop_path"));last SWITCH;};
 
