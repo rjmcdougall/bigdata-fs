@@ -10,11 +10,11 @@
 			<url>test</url>
 			<guestUserName>root</guestUserName>
 			<guestPassword>ca$hc0w</guestPassword>
-			<hadoop_path>/root/hadoop-0.23.0</hadoop_path>
+			<hadoop_path>/usr/local/hadoop/hadoop-poc/hadoop-common/hadoop-dist/target/hadoop-0.23.0</hadoop_path>
 		</template>
 		<template>
 			<name>yarnNode</name>
-			<url>JP_DataNodeTemplate</url>
+			<url>JP_YarnNodeTemplate</url>
 			<guestUserName>hduser</guestUserName>
 			<guestPassword>had00p</guestPassword>
 			<hadoop_path>/root/hadoop-0.23.0</hadoop_path>

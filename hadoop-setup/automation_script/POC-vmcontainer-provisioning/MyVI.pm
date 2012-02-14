@@ -1375,6 +1375,15 @@ sub gen_xml_hdfs{
 }
 
 sub deploy_new {
+    my ($self, %args) = @_;
+    $self -> config_network();
+    $self -> yarn_config();
+    $self -> generate_credential();
+}
+
+
+
+sub config_network {
     print ("Start deploying...\n");
 
     my ($self, %args) = @_;
@@ -1639,11 +1648,19 @@ sub generate_credential {
     my $increment = 1; 
 
     foreach (@$rm_list) {
-        $self->cleanup_ssh($_);
+        $self->cleanup_known_hosts($_);
         my $rm_hostname = $self->remove_underscore($_);
-        $ip_host_mapping{$rm_hostname} = "192.168.1.".$increment;
+        my $current_ip = "192.168.1.".$increment;
+        $ip_host_mapping{$rm_hostname} = $current_ip;
         $increment++;
-        $self->get_ssh_key($_, "./conf/rm/id_rsa.pub"); 
+        $self->get_ssh_key($_, "./conf/rm/id_rsa.pub");
+ 
+        #ResourceManager need to put keys and known_hosts to itself.
+        $self->put_authorized_key($_, "./conf/rm/id_rsa.pub");        
+        $self->get_known_hosts($_, $current_ip, './conf/rm/known_hosts');
+        $self->push_known_hosts($_, './conf/rm/known_hosts');
+
+        $vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash \"source /home/hduser/.bashrc; /home/hduser/sshadd.sh;\"");
     }
 
     # Name Node
@@ -1651,11 +1668,20 @@ sub generate_credential {
     my $nn_list = $self->list(node_name => $nn_name);
         
     foreach (@$nn_list) {
-        $self->cleanup_ssh($_);
+        $self->cleanup_known_hosts($_);
         my $nn_hostname = $self->remove_underscore($_);
-        $ip_host_mapping{$nn_hostname} = "192.168.1.".$increment;
+        my $current_ip = "192.168.1.".$increment;
+        $ip_host_mapping{$nn_hostname} = $current_ip;
         $increment++; 
-        $self->get_ssh_key($_, "./conf/nn/id_rsa.pub"); 
+        $self->get_ssh_key($_, "./conf/nn/id_rsa.pub");
+ 
+        #namenode need to put keys and known_hosts to itself.
+        $self->put_authorized_key($_, "./conf/nn/id_rsa.pub");        
+        $self->get_known_hosts($_, $current_ip, './conf/nn/known_hosts');
+        $self->push_known_hosts($_, './conf/nn/known_hosts');
+        
+        $vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash \"source /home/hduser/.bashrc; /home/hduser/sshadd.sh;\"");
+        #$vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'ssh-add'");
     }
 
     # Data Node
@@ -1663,7 +1689,7 @@ sub generate_credential {
     my $dn_list = $self->list(node_name => $dn_name);
     #my $slave_str;
     foreach (@$dn_list) {
-        $self->cleanup_ssh($_);
+        $self->cleanup_authorized_key($_);
         my $dn_hostname = $self->remove_underscore($_);
         my $current_ip = "192.168.1.".$increment;
         $ip_host_mapping{$dn_hostname} = $current_ip;
@@ -1704,7 +1730,7 @@ sub generate_credential {
     my $index = 0;
 
     foreach (@$cn_list) {
-        $self->cleanup_ssh($_);
+        $self->cleanup_authorized_key($_);
         my $peer_index = $index % $host_num;
         my $cn_hostname = $self->remove_underscore($_);
         my $current_ip = "192.168.1.".$increment;
@@ -1786,6 +1812,7 @@ sub get_ssh_key {
     }
     $vc->vix_get_file($vm_name, '/home/hduser/.ssh/id_rsa.pub', $file_path);
 }
+
 sub cleanup_ssh {
     my ($self, $vm_name) = @_;
     
@@ -1794,6 +1821,30 @@ sub cleanup_ssh {
     my $vc = $self -> {'vc'}; 
     $vc->vix_put_file_new($vm_name, '/tmp/authorized_keys', '/home/hduser/.ssh/authorized_keys');
     $vc->vix_put_file_new($vm_name, '/tmp/known_hosts', '/home/hduser/.ssh/known_hosts');
+    if ($? != 0) {
+        die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
+    }
+}
+
+sub cleanup_known_hosts {
+    my ($self, $vm_name) = @_;
+    
+    my $cmd = "touch /tmp/known_hosts";
+    `$cmd`; 
+    my $vc = $self -> {'vc'}; 
+    $vc->vix_put_file_new($vm_name, '/tmp/known_hosts', '/home/hduser/.ssh/known_hosts');
+    if ($? != 0) {
+        die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
+    }
+}
+
+sub cleanup_authorized_key {
+    my ($self, $vm_name) = @_;
+    
+    my $cmd = "touch /tmp/authorized_keys";
+    `$cmd`; 
+    my $vc = $self -> {'vc'}; 
+    $vc->vix_put_file_new($vm_name, '/tmp/authorized_keys', '/home/hduser/.ssh/authorized_keys');
     if ($? != 0) {
         die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
     }
@@ -1843,10 +1894,10 @@ sub put_authorized_key {
     my ($self, $vm_name, $file_path) = @_;
 
     my $vc = $self -> {'vc'};
-    $vc->vix_put_file_new($vm_name, $file_path, "/home/hduser/.ssh/id_rsa.pub");
+    $vc->vix_put_file_new($vm_name, $file_path, "/home/hduser/.ssh/".$vm_name."_rsa.pub");
 
  
-    $vc->vmrun_new(vm_name => $vm_name, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'cat /home/hduser/.ssh/id_rsa.pub >> /home/hduser/.ssh/authorized_keys'");
+    $vc->vmrun_new(vm_name => $vm_name, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'cat /home/hduser/.ssh/".$vm_name."_rsa.pub >> /home/hduser/.ssh/authorized_keys'");
     if ($? != 0) {
         die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
     }

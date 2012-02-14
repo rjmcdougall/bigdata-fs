@@ -84,7 +84,7 @@ sub main {
         $cluster->fast_provision(num_vms => $num_vms);
         $cluster->poweron();
         print ("Wait vmtools startup ...\n");
-        $cluster->deploy(); 
+        $cluster->deploy_new(); 
     } elsif($operation eq 'elastic_provision'){
         
         $cluster->fast_provision(num_vms => 4);
