@@ -1,0 +1,6 @@
+connection.o: connection.cc connection.h proto/comm.pb.h rpc_channel.h \
+ rpc_controller.h debug.h
+rpc_channel.o: rpc_channel.cc connection.h proto/comm.pb.h rpc_channel.h
+rpc_controller.o: rpc_controller.cc rpc_controller.h
+debug.o: debug.cc debug.h
+comm.pb.o: proto/comm.pb.cc proto/comm.pb.h
