@@ -7,6 +7,7 @@ use strict;
 use warnings;
 use XML::LibXML;
 use VMware::VIRuntime;
+
 ##################################################################################
 
 package VC;
@@ -985,7 +986,7 @@ sub write_to_file {
 
 sub gen_network_interfaces {
     my($self,$file,$ip) = @_;
-    print $ip."\n";
+    #print $ip."\n";
     if(open(NET_INT,">".$file)) {
 	print(NET_INT "auto lo"."\n".
 	    'iface lo inet loopback'."\n\n".
@@ -1425,11 +1426,9 @@ sub config_network {
     # Data Node
     my $dn_name = $cfg_XML->getOpt('name_dn');
     my $dn_list = $self->list(node_name => $dn_name);
-    #my $slave_str;
     foreach (@$dn_list) {
         my $dn_hostname = $self->remove_underscore($_);
         $ip_host_mapping{$dn_hostname} = "192.168.1.".$increment;
-        #$slave_str = $slave_str.$dn_hostname."\n";
         $increment++; 
     }
 
@@ -1600,13 +1599,9 @@ sub yarn_config {
         $increment++; 
     }
 
-    foreach my $host (keys(%ip_host_mapping)) {
-        print $host."    ".$ip_host_mapping{$host}."\n";
-    }
-
-    $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
+    #$self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
     print("done \n");
-    # Above is just for repeating and general xml files.
+    # Above is just for generating xml files.
     ###########################################################################
     # push slaves, core-site.xml, yarn-site.xml.
     my $hadoop_path = $cfg_XML->getOpt('template_hadoop_path');
@@ -1775,7 +1770,7 @@ sub generate_credential {
     }
     print ("done\n");
 
-    $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
+    #$self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
 }
 
 sub start_yarn {
@@ -1808,6 +1803,14 @@ sub start_yarn {
     print "starting MapReduce .";
     $vc->vmrun_new(vm_name=>$rm_all[0],operation_type=>'runScriptInGuest',rest_args=>'/bin/bash "source /home/hduser/.bashrc; '.$hadoop_path.'/bin/start-all.sh;"');
     print "done.\n";
+	
+    print("\nHadoop 0.23 with VM container is up now!\n\n");
+    print("For HDFS info, please visit: http://".$self->remove_underscore($nn_all[0]).":50070\n");
+        #0.23 only
+    print("For Yarn info, please visit: http://".$self->remove_underscore($rm_all[0]).":8088\n");
+    print("\n\n\n");
+    print("\n\nEnjoy vHadoop!\n\n");
+
 }
 
 sub remove_underscore {

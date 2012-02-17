@@ -20,11 +20,15 @@
 use strict;
 use warnings;
 push (@INC , ".");
+
+
 use MyVI;
 use POSIX qw/strftime/;
 
 print "Start Time: ";
 print strftime('%D %T',localtime)."\n"; ## outputs 12/17/08 10:08:35
+
+$ENV{PERL_LWP_SSL_VERIFY_HOSTNAME} = 0;
 
 our %vm_ip_map = ();
 my %opts = (
