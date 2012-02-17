@@ -81,7 +81,7 @@ sub main {
     if($operation eq 'list'){
         print $cluster->repr();
     } elsif($operation eq 'create'){
-        $cluster->resize(num_vms => $num_vms);
+        $cluster->fast_provision(num_vms => $num_vms);
     } elsif($operation eq 'resize' || $operation eq 'provision'){
         $cluster->fast_provision(num_vms => $num_vms);
     } elsif ($operation eq 'one_click_provision'){
@@ -119,7 +119,7 @@ sub main {
 	$cluster->test();
     } elsif ($operation eq 'destroy'){
 	$cluster->poweroff();
-	$cluster->resize(num_vms => 0);
+	$cluster->resize(num_vms => -1);
     } elsif ($operation eq 'redeploy'){ 
         #cleanup first
 	$cluster->poweroff();
