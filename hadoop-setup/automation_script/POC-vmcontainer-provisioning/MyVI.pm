@@ -47,9 +47,10 @@ sub vmrun {
 #	my ($guest_username, $guest_password) = ('root', '111111');
     my $vmx_path = $self->get_vmx_path($vm_name);
     my $cmd = "vmrun -T vc -h '$url' -u '$username' -p '$password' -gu '$guest_username' -gp '$guest_password' $operation_type '$vmx_path' $rest_args";
-    print 'Debug: vmrun command:  ' . $cmd . "\n";
+    #print 'Debug: vmrun command:  ' . $cmd . "\n";
     my $output=`$cmd`;
-    print $output;
+    print ".";
+    #print $output;
 }
 
 
@@ -68,9 +69,10 @@ sub vmrun_new {
 
     my $vmx_path = $self->get_vmx_path($vm_name);
     my $cmd = "vmrun -T vc -h '$url' -u '$username' -p '$password' -gu '$guest_username' -gp '$guest_password' $operation_type '$vmx_path' $rest_args";
-    print 'Debug: vmrun command:  ' . $cmd . "\n";
+    #print 'Debug: vmrun command:  ' . $cmd . "\n";
     my $output=`$cmd`;
-    print $output;
+    print "";
+    #print $output;
 }
 
 sub vix_put_file_new {
@@ -255,8 +257,8 @@ sub linkedclone {
     
     my $vm_config_spec = VirtualMachineConfigSpec->new(
                                                   name => $vm_name_dest,
-                                                  memoryMB => "1024",
-                                                  numCPUs => "1");
+                                                  memoryMB => "2048",
+                                                  numCPUs => "2");
     
 
     #this is a linked clone!!!
@@ -1379,12 +1381,13 @@ sub deploy_new {
     $self -> config_network();
     $self -> yarn_config();
     $self -> generate_credential();
+    $self -> start_yarn();
 }
 
 
 
 sub config_network {
-    print ("Start deploying...\n");
+    print ("Start deploying.\n");
 
     my ($self, %args) = @_;
 
@@ -1397,6 +1400,7 @@ sub config_network {
     my $cfg_XML = Config_XML->new('./config.xml');
 
     my @cluster_names;
+  
     # Resource Manager
     my $rm_name = $cfg_XML->getOpt('name_rm');    
     my $rm_list = $self->list(node_name => $rm_name);
@@ -1457,6 +1461,7 @@ sub config_network {
     #my @reset_pids;
     
     # Handle nodemanager first for nfs server boot up ready.
+    print ("Configuring network on nodemanager.");    
     foreach (@$nm_list) {
         $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
         #defined (my $pid=fork()) or die "Fork process failed! \n";
@@ -1465,35 +1470,41 @@ sub config_network {
             #reset_vm($_);
         #}
     }
-    #$self->reset_nodemanagers();
+    print ("done.\n");
 
     # Handle resourcemanager
+    print ("Configuring network on resourcemanager.");    
     foreach (@$rm_list) {
         $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
     }
-    #$self->reset_resourcemanagers(); 
+    print ("done.\n");
 
     # Handle namenode
+    print ("Configuring network on namenode.");    
     foreach (@$nn_list) {
         $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
     }
-    #$self->reset_namenodes();
+    print ("done.\n");
 
     # Handle datanode
+    print ("Configuring network on data nodes.");    
     foreach (@$dn_list) {
         $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
     }
+    print ("done.\n");
     sleep(20);
+
+    # Reset all vms other than computenodes.
     $self->reset();
 
     my $index = 0;
     # Handle computenode
+    print ("Configuring network on compute nodes.");    
     my @node_managers = @$nm_list;
     foreach (@$cn_list) {
         $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
         my $indent = $index % $host_num;
         my $peer_nm = $node_managers[$indent];
-        #print ("Debug: indent is: ".$indent." ,peer_nm is: ".$peer_nm."\n");
         $self-> handle_nfs_client($_, $ip_host_mapping{$self->remove_underscore($peer_nm)});
         $index ++;
     }
@@ -1510,7 +1521,7 @@ sub config_network {
 
 sub yarn_config {
 
-    print ("Start YARN config...\n");
+    print ("Start YARN config .");
 
     my ($self, %args) = @_;
 
@@ -1534,7 +1545,8 @@ sub yarn_config {
         $ip_host_mapping{$rm_hostname} = "192.168.1.".$increment;
         $increment++; 
     }
-
+    print ("\n");
+    print ("Preparing configuration files .");
     # Name Node
     my $nn_name = $cfg_XML->getOpt('name_nn');
     my $nn_list = $self->list(node_name => $nn_name);
@@ -1593,34 +1605,41 @@ sub yarn_config {
     }
 
     $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
-
+    print("done \n");
     # Above is just for repeating and general xml files.
     ###########################################################################
     # push slaves, core-site.xml, yarn-site.xml.
     my $hadoop_path = $cfg_XML->getOpt('template_hadoop_path');
 
+    print ("Pushing config files to resource manager .");
     foreach (@$rm_list) {
         $vc->vix_put_file_new($_, './conf/rm/slaves', $hadoop_path.'/conf/slaves');
         $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
         $vc->vix_put_file_new($_, './conf/nm/'.$nm_hostname.'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
     }
+    print("done \n");
 
+    print ("Pushing config files to namenode .");
     foreach (@$nn_list) {
         $vc->vix_put_file_new($_, './conf/nn/slaves', $hadoop_path.'/conf/slaves');
         $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
         $vc->vix_put_file_new($_, './conf/nm/'.$nm_hostname.'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
     }
+    print("done \n");
 
+    print ("Pushing config files to datanode .");
     foreach (@$dn_list) {
         $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
         $vc->vix_put_file_new($_, './conf/nm/'.$nm_hostname.'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
     }
+    print("done \n");
 
+    print ("Pushing config files to nodemanager .");
     foreach (@$nm_list) {
         $vc->vix_put_file_new($_, './conf/general/core-site.xml', $hadoop_path.'/conf/core-site.xml');
         $vc->vix_put_file_new($_, './conf/nm/'.$self->remove_underscore($_).'/yarn-site.xml', $hadoop_path.'/conf/yarn-site.xml');
     }
-
+    print("done \n");
     ###########################################################################
     # Now, doing credential.
 
@@ -1629,7 +1648,7 @@ sub yarn_config {
 
 
 sub generate_credential {
-    print ("Start deploying...\n");
+    print ("Now,Configure credentials...\n");
 
     my ($self, %args) = @_;
 
@@ -1647,6 +1666,7 @@ sub generate_credential {
     my $rm_list = $self->list(node_name => $rm_name);
     my $increment = 1; 
 
+    print ("Configuring credential on resource manager .");
     foreach (@$rm_list) {
         $self->cleanup_known_hosts($_);
         my $rm_hostname = $self->remove_underscore($_);
@@ -1660,13 +1680,15 @@ sub generate_credential {
         $self->get_known_hosts($_, $current_ip, './conf/rm/known_hosts');
         $self->push_known_hosts($_, './conf/rm/known_hosts');
 
-        $vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash \"source /home/hduser/.bashrc; /home/hduser/sshadd.sh;\"");
+        #$vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash \"source /home/hduser/.bashrc; /home/hduser/sshadd.sh;\"");
     }
+    print ("done\n");
 
     # Name Node
     my $nn_name = $cfg_XML->getOpt('name_nn');
     my $nn_list = $self->list(node_name => $nn_name);
         
+    print ("Configuring credential on name node .");
     foreach (@$nn_list) {
         $self->cleanup_known_hosts($_);
         my $nn_hostname = $self->remove_underscore($_);
@@ -1680,14 +1702,13 @@ sub generate_credential {
         $self->get_known_hosts($_, $current_ip, './conf/nn/known_hosts');
         $self->push_known_hosts($_, './conf/nn/known_hosts');
         
-        $vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash \"source /home/hduser/.bashrc; /home/hduser/sshadd.sh;\"");
-        #$vc->vmrun_new(vm_name => $_, operation_type => 'runScriptInGuest', rest_args => "/bin/bash 'ssh-add'");
     }
+    print ("done\n");
 
     # Data Node
     my $dn_name = $cfg_XML->getOpt('name_dn');
     my $dn_list = $self->list(node_name => $dn_name);
-    #my $slave_str;
+    print ("Configuring credential on data nodes .");
     foreach (@$dn_list) {
         $self->cleanup_authorized_key($_);
         my $dn_hostname = $self->remove_underscore($_);
@@ -1705,11 +1726,13 @@ sub generate_credential {
         my @nn_all = @$nn_list;
         $self->push_known_hosts($nn_all[0], './conf/dn/'.$dn_hostname.'/known_hosts')
     }
+    print ("done\n");
 
     # Node Manager
     my $nm_name = $cfg_XML->getOpt('name_nm');
     my $nm_list = $self->list(node_name => $nm_name);
         
+    print ("Configuring credential on node managers .");
     foreach (@$nm_list) {
         $self->cleanup_ssh($_);
         my $nm_hostname = $self->remove_underscore($_);
@@ -1722,11 +1745,13 @@ sub generate_credential {
         my @rm_all = @$rm_list;
         $self->push_known_hosts($rm_all[0], './conf/nm/'.$nm_hostname.'/known_hosts');
     }
+    print ("done\n");
 
     # Compute Node
     my $cn_name = $cfg_XML->getOpt('name_cn');
     my $cn_list = $self->list(node_name => $cn_name);
    
+    print ("Configuring credential on compute nodes .");
     my $index = 0;
 
     foreach (@$cn_list) {
@@ -1748,15 +1773,42 @@ sub generate_credential {
 
         $index++;
     }
+    print ("done\n");
 
     $self->gen_ip_host_map('./conf/general/hosts', %ip_host_mapping);
-
-
-    # Handle network settings:
 }
 
+sub start_yarn {
+    print ("Start Yarn services.\n");
 
+    my ($self, %args) = @_;
 
+    my $vc = $self->{'vc'};
+
+    # Get all nodes in cluster into the list.
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    my $hadoop_path = $cfg_XML->getOpt('template_hadoop_path');
+    # Resource Manager
+    my $rm_name = $cfg_XML->getOpt('name_rm');    
+    my $rm_list = $self->list(node_name => $rm_name);
+    my @rm_all=@$rm_list;
+
+    # Name Node
+    my $nn_name = $cfg_XML->getOpt('name_nn');    
+    my $nn_list = $self->list(node_name => $nn_name);
+    my @nn_all=@$nn_list;
+    
+    print "hadoop path: ".$hadoop_path."nn: ".$nn_all[0]."rm: ".$rm_all[0]."\n"; 
+    print "starting HDFS .";
+    
+    $vc->vmrun_new(vm_name=>$nn_all[0], operation_type => 'runScriptInGuest', rest_args => '/bin/bash "source /home/hduser/.bashrc; '.$hadoop_path.'/bin/hadoop namenode -format;'.$hadoop_path.'/sbin/start-dfs.sh;"');
+    print "done.\n";
+
+    print "starting MapReduce .";
+    $vc->vmrun_new(vm_name=>$rm_all[0],operation_type=>'runScriptInGuest',rest_args=>'/bin/bash "source /home/hduser/.bashrc; '.$hadoop_path.'/bin/start-all.sh;"');
+    print "done.\n";
+}
 
 sub remove_underscore {
     my ($self, $vm_name) = @_;

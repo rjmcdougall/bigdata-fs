@@ -53,7 +53,7 @@
 		</role>
 		<role>
 			<name>ComputeNode</name>
-			<name_format>test_ComputeNode</name_format>
+			<name_format>_computeVM</name_format>
 		</role>
 	</roles>
 	<name_template>hadoop</name_template>
