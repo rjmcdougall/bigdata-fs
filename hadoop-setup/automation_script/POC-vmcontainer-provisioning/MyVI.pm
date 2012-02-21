@@ -1507,6 +1507,7 @@ sub config_network {
         $self-> handle_nfs_client($_, $ip_host_mapping{$self->remove_underscore($peer_nm)});
         $index ++;
     }
+    print ("done.\n");
     sleep(20); 
     $self->reset_computenodes();
 
@@ -1794,7 +1795,6 @@ sub start_yarn {
     my $nn_list = $self->list(node_name => $nn_name);
     my @nn_all=@$nn_list;
     
-    print "hadoop path: ".$hadoop_path."nn: ".$nn_all[0]."rm: ".$rm_all[0]."\n"; 
     print "starting HDFS .";
     
     $vc->vmrun_new(vm_name=>$nn_all[0], operation_type => 'runScriptInGuest', rest_args => '/bin/bash "source /home/hduser/.bashrc; '.$hadoop_path.'/bin/hadoop namenode -format;'.$hadoop_path.'/sbin/start-dfs.sh;"');
