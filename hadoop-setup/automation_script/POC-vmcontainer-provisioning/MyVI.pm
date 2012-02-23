@@ -72,7 +72,7 @@ sub vmrun_new {
     my $cmd = "vmrun -T vc -h '$url' -u '$username' -p '$password' -gu '$guest_username' -gp '$guest_password' $operation_type '$vmx_path' $rest_args";
     #print 'Debug: vmrun command:  ' . $cmd . "\n";
     my $output=`$cmd`;
-    print "";
+    print ".";
     #print $output;
 }
 
@@ -813,6 +813,7 @@ sub resize {
 }
 
 sub fast_provision {
+
     my ($self, %args) = @_;
     my $vc = $self->{'vc'};
     my $request_num_vms = $args{'num_vms'};
@@ -839,7 +840,8 @@ sub fast_provision {
     my $cn_name = $cfg_XML->getOpt('name_cn');
    
     # Get host number 
-    my $host_num = $vc->get_host_num();
+    #my $host_num = $vc->get_host_num();
+    my $host_num = $self->get_deployed_host_num();
 
     # Provison the whole cluster
     if ($request_num_vms>=0) {
@@ -913,6 +915,19 @@ sub fast_provision_each_role {
     
     my $del_vms = Common_Utility::list_sub($vm_names, $request_vm_names);
     map {$self->vm_del($_)} @$del_vms;
+}
+
+# We have assumption that nm templates number equals to deployed host number, which means u only put templates on hosts you want to deploy
+sub get_deployed_host_num {
+    my ($self, %args) = @_;
+
+    my $cfg_XML = Config_XML->new('./config.xml');
+
+    # NodeManager template
+    my $nm_template = $cfg_XML->getOpt('template_nm_url');
+
+    my $nm_templates_num = scalar($self->list_template(template_name => $nm_template));
+    return $nm_templates_num;
 }
 
 sub list_template {
@@ -1393,7 +1408,8 @@ sub config_network {
     my ($self, %args) = @_;
 
     my $vc = $self->{'vc'};
-    my $host_num = $vc->get_host_num();
+    # my $host_num = $vc->get_host_num();
+    my $host_num = $self->get_deployed_host_num();
 
     my %ip_host_mapping = ("localhost","127.0.0.1");
 
@@ -1526,7 +1542,8 @@ sub yarn_config {
     my ($self, %args) = @_;
 
     my $vc = $self->{'vc'};
-    my $host_num = $vc->get_host_num();
+    #my $host_num = $vc->get_host_num();
+    my $host_num = $self->get_deployed_host_num();
 
     my %ip_host_mapping = ("localhost","127.0.0.1");
 
@@ -1649,7 +1666,8 @@ sub generate_credential {
     my ($self, %args) = @_;
 
     my $vc = $self->{'vc'};
-    my $host_num = $vc->get_host_num();
+    #my $host_num = $vc->get_host_num();
+    my $host_num = $self->get_deployed_host_num();
 
     my %ip_host_mapping = ("localhost","127.0.0.1");
 
@@ -1901,6 +1919,7 @@ sub cleanup_authorized_key {
     my $vc = $self -> {'vc'}; 
     $vc->vix_put_file_new($vm_name, '/tmp/authorized_keys', '/home/hduser/.ssh/authorized_keys');
     if ($? != 0) {
+        print ("vm_name: ".$vm_name."\n");
         die "Error: When call vmrun: Maybe Wrong arguments or virutal machine not poweron";
     }
 }
