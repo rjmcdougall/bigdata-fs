@@ -1,0 +1,258 @@
+
+#include "winres.h"
+#include "vm_version.h"
+#include "vm_legal.h"
+
+#ifndef _MAC
+
+#ifndef VERSION_INFO_DEFINED
+/////////////////////////////////////////////////////////////////////////////
+//
+// Version
+//
+
+VS_VERSION_INFO VERSIONINFO
+
+/*
+ * To define a custom version for a binary, the application should define
+ * a macro called VM_FILE_VERSION_PREFIX. For example:
+ *
+ *    #define VM_FILE_VERSION_PREFIX FOOBAR_VERSION
+ *
+ * And that would mean two other macros must be declared:
+ *
+ *    #define FOOBAR_VERSION_COMMAS    a,b,c,d
+ *    #define FOOBAR_VERSION_STRING    "a.b.c.d"
+ *
+ * If no custom version base is defined, applications will get PRODUCT_VERSION
+ * as their file version. There's a deprecated VM_CUSTOM_FILEVERSION which
+ * only affects the main file version, and is still used by some applications,
+ * but its use is discouraged.
+ */
+
+#define _CUSTOM_FILE_VERSION(prefix,type) prefix ## _ ## type
+#define CUSTOM_FILE_VERSION(prefix,type)  _CUSTOM_FILE_VERSION(prefix,type)
+
+#if defined(VM_FILE_VERSION_PREFIX)
+   FILEVERSION    CUSTOM_FILE_VERSION(VM_FILE_VERSION_PREFIX,COMMAS)
+#elif defined(VM_CUSTOM_FILEVERSION)
+   FILEVERSION    VM_CUSTOM_FILEVERSION
+#else
+   FILEVERSION    PRODUCT_VERSION
+#endif
+
+ PRODUCTVERSION   PRODUCT_VERSION
+ FILEFLAGSMASK    VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS VS_FF_DEBUG
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS VOS_NT_WINDOWS32
+#ifdef VM_VERSION_FILE_AS_DRIVER
+ FILETYPE    VFT_DRV
+ FILESUBTYPE VFT2_DRV_SYSTEM
+#else
+#if defined (VM_VERSION_FILE_AS_DLL) || defined(VM_VERSION_FILE_AS_CPL)
+ FILETYPE    VFT_DLL
+ FILESUBTYPE 0x0L
+#else
+ FILETYPE    VFT_APP
+ FILESUBTYPE 0x0L
+#endif
+#endif
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+#ifdef VER_LANG_HEADER
+        BLOCK VER_LANG_HEADER
+#else
+        BLOCK "040904b0"
+#endif
+        BEGIN
+#ifdef VER_COMMENTS
+            VALUE "Comments",          VER_COMMENTS "\0"
+#endif
+            VALUE "CompanyName",       COMPANY_NAME "\0"
+            VALUE "FileDescription",   FILE_DESCRIPTION "\0"
+#ifdef VM_FILE_VERSION_PREFIX
+            VALUE "FileVersion",       CUSTOM_FILE_VERSION(VM_FILE_VERSION_PREFIX,STRING) "\0"
+#else
+            VALUE "FileVersion",       PRODUCT_VERSION_STRING "\0"
+#endif
+            VALUE "InternalName",      INTERNAL_NAME "\0"
+#ifdef USE_GENERIC_COPYRIGHT
+            VALUE "LegalCopyright",    GENERIC_COPYRIGHT_STRING "\0"
+#else
+            VALUE "LegalCopyright",    COPYRIGHT_STRING "\0"
+#endif
+            VALUE "OriginalFilename",  ORIGINAL_FILENAME "\0"
+            VALUE "ProductName",       PRODUCT_FULL_NAME "\0"
+            VALUE "ProductVersion",    PRODUCT_VERSION_STRING "\0"
+#ifdef OLE_SELF_REGISTER
+            VALUE "OLESelfRegister",   OLE_SELF_REGISTER "\0"
+#endif
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+#ifdef VER_LANGUAGE
+        VALUE "Translation", VER_LANGUAGE, 1200
+#else
+        VALUE "Translation", 0x409, 1200
+#endif
+    END
+END
+#endif
+/////////////////////////////////////////////////////////////////////////////
+//
+// Manifest
+//
+
+#define  RT_MANIFEST       24
+/*
+ * MSDN docs use resource 1 for .exe, 2 for .dll, 123 for .cpl, w/o explanation.
+ *    http://msdn2.microsoft.com/en-us/library/ms235591(VS.80).aspx
+ *
+ * XXX: even though "123" is the index for CPL as listed in the URL below,
+ * that *does not* work for enabling XP themes; the index needs to be 2, the
+ * same as regular DLLs. (See bug 144071.)
+ *    http://msdn.microsoft.com/en-us/library/ms997646.aspx#xptheming_topic6
+ */
+#ifdef VM_VERSION_FILE_AS_CPL
+#define  IDR_MANIFEST      2
+#else                        
+#ifdef VM_VERSION_FILE_AS_DLL
+#define  IDR_MANIFEST      2
+#else
+#define  IDR_MANIFEST      1
+#endif
+#endif
+
+#ifndef UAC_LEVEL
+#define UAC_LEVEL "asInvoker"
+#endif
+
+#ifdef _WIN64
+#define MANIFEST_PROC_ARCH "amd64"
+#else
+#define MANIFEST_PROC_ARCH "X86"
+#endif
+
+/*
+ * The #define'd constants below must be on separate lines! In general,
+ * don't mess with the formatting below. It works around bugs/quirks
+ * in the RC preprocessor.
+ *
+ * Also continue to use 1.0.0.0 as the version below... Windows chokes
+ * on many variations of PRODUCT_VERSION_STRING. We have the real version
+ * in our VERSION resource anyways.
+ */
+
+IDR_MANIFEST RT_MANIFEST
+{
+"<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>\n",
+"<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"""
+"          xmlns:asmv3=""urn:schemas-microsoft-com:asm.v3"">\n",
+"   <assemblyIdentity\n",
+"      version=""1.0.0.0""\n",
+"      processorArchitecture=""",
+       MANIFEST_PROC_ARCH,
+       """\n",
+"      name=""VMware.VMware.",
+       INTERNAL_NAME,
+       """\n",
+"      type=""win32""\n",
+"   />\n",
+"   <description>""",
+   FILE_DESCRIPTION,
+   """</description>\n",
+"   <trustInfo xmlns=""urn:schemas-microsoft-com:asm.v3"">\n",
+"      <security>\n",
+"         <requestedPrivileges>\n",
+"            <requestedExecutionLevel\n",
+"               level=""",
+               UAC_LEVEL,
+               """\n",
+"               uiAccess=""false""\n",
+"         />\n",
+"         </requestedPrivileges>\n",
+"      </security>\n",
+"   </trustInfo>\n",
+
+#ifdef WANT_COMMON_CONTROLS
+"   <dependency>\n",
+"      <dependentAssembly>\n",
+"         <assemblyIdentity\n",
+"            type=""win32""\n",
+"            name=""Microsoft.Windows.Common-Controls""\n",
+"            version=""6.0.0.0""\n",
+"            processorArchitecture=""",
+            MANIFEST_PROC_ARCH,
+            """\n",
+"            publicKeyToken=""6595b64144ccf1df""\n",
+"            language=""*""\n",
+"         />\n",
+"      </dependentAssembly>\n",
+"   </dependency>\n",
+#endif // WANT_COMMON_CONTROLS
+
+/*
+ * Starting with Win 7, Windows looks for a <compatibility> section to determine
+ * what app compat fixes will be done for the app. If you want to opt in to having
+ * a <compatibility> section in your manifest, define WANT_COMPATIBILITY.
+ *
+ * Then, you need to indicate which OSes your code has been tested and runs
+ * properly on:
+ * If your app works properly on Vista, define COMPATIBILITY_VISTA.
+ * If your app works properly on Win 7, define COMPATIBILITY_WIN7.
+ * NOTE: You should list _every_ OS that you've tested, not just the most recent.
+ *
+ * Not defining WANT_COMPATIBILITY is fine too, that will make Windows 7 fall back
+ * to heuristics (like XP and Vista do) to determine what app compat fixes to apply.
+ * As more OSes are released in the future, MS will assign them GUIDs, and this
+ * section will need to be expanded accordingly.
+ *
+ * More info at:
+ * http://blogs.msdn.com/cjacks/archive/2009/03/27/manifesting-for-compatibility-on-windows-7.aspx
+ * http://msdn.microsoft.com/en-us/library/dd371711(VS.85).aspx
+ */
+#ifdef WANT_COMPATIBILITY
+#if !(defined COMPATIBILITY_VISTA || defined COMPATIBILITY_WIN7)
+#error You must define at least one COMPATIBILITY_xxx constant
+#endif
+"   <compatibility xmlns=""urn:schemas-microsoft-com:compatibility.v1"">\n",
+"      <application>\n",
+#ifdef COMPATIBILITY_VISTA
+"         <supportedOS Id=""{e2011457-1546-43c5-a5fe-008deee3d3f0}""/>\n",
+#endif
+#ifdef COMPATIBILITY_WIN7
+"         <supportedOS Id=""{35138b9a-5d96-4fbd-8e2d-a2440225f93a}""/>\n",
+#endif
+"      </application>\n",
+"   </compatibility>\n",
+#endif   // WANT_COMPATIBILITY
+
+/*
+ * Starting with Vista, if you set your DPI to something other than the default,
+ * apps don't see that change. Instead, apps think they're running with the
+ * default DPI, and Windows scales the windows to the new DPI. If you don't
+ * want this to happen to your app (because you properly handle non-default
+ * DPI settings), then define WANT_DPI_AWARE and Windows will not apply this
+ * scaling to your app.
+ *
+ * More info at:
+ * http://msdn.microsoft.com/en-us/library/ms633543(VS.85).aspx
+ */
+#ifdef WANT_DPI_AWARE
+"   <asmv3:application>\n"
+"      <asmv3:windowsSettings xmlns=""http://schemas.microsoft.com/SMI/2005/WindowsSettings"">\n"
+"         <dpiAware>true</dpiAware>\n"
+"      </asmv3:windowsSettings>\n"
+"   </asmv3:application>\n"
+#endif   // WANT_DPI_AWARE
+
+"</assembly>\n"
+}
+
+#endif    // !_MAC

@@ -1,0 +1,136 @@
+//
+// Mandatory to define the following two:
+//
+// #define DRIVER_NAME "kernel driver"
+// #define DRIVER_FILE_NAME "vmx86.sys"
+//
+// Note that "VMware " will be prepended to string used for DRIVER_NAME
+//
+// You must then choose one of the three options:
+//
+// 1) Use the following form when you want to hard-code all 4 numbers:
+//
+//    #define DRIVER_DONT_APPEND_BUILD_NUMBER
+//    #define DRIVER_FILE_VERSION         1,2,3,4
+//    #define DRIVER_FILE_VERSION_STRING "1.2.3.4"
+//
+//    This option is required for drivers we sign (unless people really 
+//    want to update their inf file for every build, presuming you even 
+//    know what the build number is in advance). 
+//
+// 2) Use the following form when you want to hard-code the
+//    first 3 numbers, and have the fourth number set to the 
+//    product build number (note that this option will cause the
+//    product version to be set to something like "1.2.3.xxxx
+//    build-yyyy", where "xxxx" is the product build number and
+//    "yyyy" is the build number.)
+//
+//    #define DRIVER_DO_APPEND_BUILD_NUMBER
+//    #define DRIVER_FILE_VERSION         1,2,3
+//    #define DRIVER_FILE_VERSION_STRING "1.2.3"
+//
+//    This option is useful for situations where it's ideal for the 
+//    driver version to be independent of the product version, but 
+//    including the build number is still desirable.
+//
+//
+// 3) "#define DRIVER_USE_PRODUCT_VERSION" to use the product's
+//    build number.  This option should *not* be used for drivers
+//    that will be signed by WHQL, otherwise you're likely to 
+//    get "e.x.p" in the driver information.
+//    This option is ideal for drivers we don't sign
+//
+// Optional:
+// 
+// By default the file description will use the DRIVER_NAME 
+// (prepended with "VMware ".  Define DRIVER_FILE_DESCRIPTION 
+// to override this behavior.
+//
+// 
+
+#undef FILE_VERSION
+#undef FILE_VERSION_STRING
+#undef FILE_PRODUCT_NAME
+#undef FILE_DESCRIPTION
+
+#if defined(DRIVER_USE_PRODUCT_VERSION)
+
+#define FILE_VERSION PRODUCT_VERSION
+#define FILE_VERSION_STRING PRODUCT_VERSION_NUMBER
+#define DRIVER_PRODUCT_VERSION PRODUCT_VERSION_STRING
+
+#elif defined(DRIVER_DO_APPEND_BUILD_NUMBER)
+
+#define _TO_STRING_(x)     __TO_STRING__(x)
+#define __TO_STRING__(x)   #x
+
+#define FILE_VERSION DRIVER_FILE_VERSION , PRODUCT_BUILD_NUMBER_NUMERIC
+#define FILE_VERSION_STRING DRIVER_FILE_VERSION_STRING "." \
+	_TO_STRING_(PRODUCT_BUILD_NUMBER_NUMERIC) " " BUILD_NUMBER
+#define DRIVER_PRODUCT_VERSION FILE_VERSION_STRING
+
+#elif defined(DRIVER_DONT_APPEND_BUILD_NUMBER)
+
+#define FILE_VERSION DRIVER_FILE_VERSION
+#define FILE_VERSION_STRING DRIVER_FILE_VERSION_STRING
+#define DRIVER_PRODUCT_VERSION FILE_VERSION_STRING " " BUILD_NUMBER
+
+#else
+#error "Need to define one of three statements (read vm_driver_version.rc)"
+#endif
+
+#define FILE_PRODUCT_NAME PRODUCT_GENERIC_NAME " " DRIVER_NAME
+
+#ifdef DRIVER_FILE_DESCRIPTION 
+#define FILE_DESCRIPTION DRIVER_FILE_DESCRIPTION
+#else
+#define FILE_DESCRIPTION FILE_PRODUCT_NAME
+#endif
+
+#include "winres.h"
+#include "vm_version.h"
+#include "vm_legal.h"
+
+#ifndef _MAC
+/////////////////////////////////////////////////////////////////////////////
+//
+// Version
+//
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION      FILE_VERSION
+PRODUCTVERSION   FILE_VERSION
+ FILEFLAGSMASK    VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS VS_FF_DEBUG
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE    VFT_DRV
+ FILESUBTYPE VFT2_DRV_SYSTEM
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+#ifdef VER_COMMENTS
+            VALUE "Comments",          VER_COMMENTS "\0"
+#endif
+            VALUE "CompanyName",       COMPANY_NAME "\0"
+            VALUE "FileDescription",   FILE_DESCRIPTION "\0"
+            VALUE "FileVersion",       FILE_VERSION_STRING "\0"
+            VALUE "InternalName",      DRIVER_FILE_NAME "\0"
+            VALUE "LegalCopyright",    COPYRIGHT_STRING "\0"
+            VALUE "OriginalFilename",  DRIVER_FILE_NAME "\0"
+            VALUE "ProductName",       FILE_PRODUCT_NAME "\0"
+            VALUE "ProductVersion",    DRIVER_PRODUCT_VERSION "\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+#endif    // !_MAC

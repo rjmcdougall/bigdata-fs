@@ -1,0 +1,16 @@
+This directory is intended to hold header files that handle 
+compatibility on a per-feature basis, as a first step towards 
+feature-based compatibility (as opposed to the per-OS compatibility).
+
+The lone example right now is the compat_stdarg.h stuff, to make va_copy 
+work everywhere.
+
+Often this type of preprocessing can't be done in the main 
+vm_basic_types.h & vm_basic_defs.h files because those headers affect 
+all source code, including kernel code where many features aren't 
+available.
+
+If your program needs a specific OS feature that needs a chunk of 
+defines/includes/ifdefs etc. to work cross-platform, put that 
+compatibility stuff in a header file here rather than in your source 
+code file, so that others can reuse that work in the future.

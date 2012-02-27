@@ -1,0 +1,27 @@
+drop column family Directory;
+create column family Directory with comparator = UTF8Type;
+assume Directory keys as utf8;
+update column family Directory with
+column_metadata =
+[
+{column_name: size, validation_class: LongType},
+{column_name: blockSize, validation_class: LongType},
+];
+
+drop column family OidToObjectName;
+create column family OidToObjectName with comparator = UTF8Type;
+assume OidToObjectName keys as utf8;
+update column family OidToObjectName with
+column_metadata =
+[
+{column_name: name, validation_class: UTF8Type},
+];
+
+drop column family ObjectNameToOid;
+create column family ObjectNameToOid with comparator = UTF8Type;
+assume ObjectNameToOid keys as utf8;
+update column family ObjectNameToOid with
+column_metadata =
+[
+{column_name: oid, validation_class: UTF8Type},
+];
