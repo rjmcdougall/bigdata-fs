@@ -8,6 +8,7 @@
 #include <arpa/inet.h>
 
 #include <boost/scoped_array.hpp>
+#include <stdint.h> 
 
 #include "Thrift.h"
 #include "transport/TSocket.h"

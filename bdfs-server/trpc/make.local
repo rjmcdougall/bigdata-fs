@@ -1,0 +1,4 @@
+# Google protocol buffers path
+PB_BIN = /usr/bin
+PB_INC = /usr/include
+PB_LIB = /usr/lib

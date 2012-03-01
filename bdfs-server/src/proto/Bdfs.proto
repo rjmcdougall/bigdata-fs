@@ -1,0 +1,28 @@
+package Bdfs;
+option cc_generic_services = true;
+
+service BdfsService
+{
+   rpc ListStatus (ListStatusRequest) returns (ListStatusResponse);
+}
+
+message ListStatusRequest
+{
+   required string path = 1;
+}
+
+message ListStatusResponse
+{
+   required int32 nstatus = 1;
+   repeated FileStatus statuses = 2;
+}
+
+message FileStatus
+{
+   required string name = 1; 
+   required int64 size = 2;     
+   required int64 blockSize = 3;
+   required bool isDirectory = 4; 
+}
+
+

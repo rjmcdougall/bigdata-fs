@@ -5,7 +5,7 @@ package com.vmware.bdfs;
 /*
  * Server for file system clients
  */
-public interface BigDataFileSystem
+public interface Bdfs
 {
 
 	public void initialize();

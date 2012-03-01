@@ -1,52 +1,56 @@
 
 package com.vmware.bdfs;
 
+import com.vmware.bdfs.*
+
 
 /*
  * Server for file system clients
  */
-public class BigDataFileSystemServer implements BigDataFileSystem
+public class BdfsServer implements Bdfs
 {
 
         Socket server;
 
-	public BigDataFileSystemServer()
+	public BdfsServer()
 	{
 	}
 
-        void serve()
+        void Serve()
         {
                 try {
-                        client = server.accept();
+                        Client = ServerSocket.accept();
                 } catch (IOException e) {
                         System.out.println("Connection: accept failed");
                         System.exit(-1);
                 }
 
                 try {
-                        conn = new RPC.Connection(client);
+                        Connection = new RPC.Connection(Client);
                 } catch (IOException e) {
                         System.out.println("Connection: rpc.connection failed");
                         System.exit(-1);
                 }
+
+		Server = new BdfsServiceImpl();
+		Connection.SetService(Server);
+		Connection.RunEventLoop();
         }
 
         public static void main(String [] args)
         {
 
                 try {
-                        server = new ServerSocket(9999);
+                        ServerSocket = new ServerSocket(9999);
                 } catch (IOException e) {
                         System.err.println("Connection: exception Error");
                         System.exit(-1);
                 }
 
                 while (true) {
-                        serve()
+                        Serve()
                 }
-
         }
-
 }
 
 

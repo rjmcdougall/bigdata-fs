@@ -495,7 +495,7 @@ int main(int argc, char **argv) {
 #endif
 
    BdfsDB *bdfsDB = BdfsDB::GetInstance();
-   bdfsDB->Connect("localhost", 9160);
+   bdfsDB->Connect("192.168.191.1", 9160);
 
    bdfsServer = new BdfsServer();
 
@@ -517,4 +517,5 @@ int main(int argc, char **argv) {
       printf("> ");
    }
 }
+
 

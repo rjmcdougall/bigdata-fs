@@ -4,6 +4,8 @@
  * DO NOT EDIT UNLESS YOU ARE SURE THAT YOU KNOW WHAT YOU ARE DOING
  *  @generated
  */
+#include <stdint.h> 
+#include <stdint.h> 
 #include "cassandra_constants.h"
 
 namespace org { namespace apache { namespace cassandra {

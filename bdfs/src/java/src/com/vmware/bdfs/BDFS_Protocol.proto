@@ -4,14 +4,26 @@ package com.vmware.bdfs;
 option cc_generic_services = true;
 option java_generic_services = true;
 
-option java_package = "com.vmware.bdfs.protocol.proto";
+option java_package = "com.vmware.bdfs.proto";
 option java_outer_classname = "BdfsProtos";
 
-
-
-service BDFS {
+service BdfsService {
         rpc create(PathProto) returns (ResponseProto);
 }
+
+message CreateRequestProto {
+  required string src = 1;
+  required FsPermissionProto masked = 2;
+  required string clientName = 3;
+  required uint32 createFlag = 4;
+  required bool createParent = 5;
+  required uint32 replication = 6;
+  required uint64 blockSize = 7;
+}
+
+message CreateResponseProto { // void response
+}
+
 
 message ResponseProto {
         required uint64 returncode = 1;
