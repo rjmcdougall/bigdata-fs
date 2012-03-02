@@ -5,7 +5,7 @@ BDFSDB=../cassandra/bdfsdb
 all : dumpobj dumpobj-raw bdfs_server_test bdfs_cli bdfs_server bdfs_client
 
 clean :
-	/bin/rm -f *.o dumpobj dumpobj-raw bdfs_server_test bdfs_cli proto/*.cc proto/*.h
+	/bin/rm -f *.o dumpobj dumpobj-raw bdfs_server_test bdfs_cli bdfs_client bdfs_server proto/*.cc proto/*.h
 
 bdfs_object.o : bdfs_object.c
 	cc -c -g $(INCLUDES) bdfs_object.c
