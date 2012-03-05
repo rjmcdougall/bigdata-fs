@@ -238,15 +238,18 @@ sub linkedclone {
 
     my $datastore_mof = undef;
 
+    my $ds_num = scalar(@$datastores);
     # get first available datastore
     #print "get first available datastore\n";
-    my $flag = 1;
+    my $ram_index = int(rand($ds_num));
+    print ("Picking up datastore num: ".$ram_index."\n");
     foreach (@$datastores){
         #print "datastore: ".($_->summary->name)." accessible: ".$_->summary->accessible."\n";
-        if ($_->summary->accessible && $flag) {
+        #my $ram_index = int(rand($ds_num));
+        if ($_->summary->accessible && $ram_index >= 0) {
             # print $_->summary->name;    
 	    $datastore_mof = $_->{mo_ref};
-            $flag=0;
+            $ram_index--;
         }
     }  
 
@@ -702,7 +705,7 @@ sub reset_computenodes {
     my $cn_name = $cfg_XML->getOpt('name_cn');    
     my $cn_list = $self->list(node_name => $cn_name);
 
-    $self->vms_operation(vm_names => $cn_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
+    $self->vms_operation_delay(vm_names => $cn_list, operation => sub {$_[0]->ResetVM();}, msg => 'reset');
 }
 
 sub reset_namenodes {
@@ -741,6 +744,26 @@ sub vms_operation {
     my @vms = map {$vc->get_vm($_)} @$vm_names;
     foreach my $vm (@vms) {
         print $vm->name . ":" . $msg . "...";
+        eval
+        {
+            $operation->($vm);
+        };
+        if ($@) {
+	    print "already power on.\n"
+	} else {	
+            print "done.\n"
+	}
+    }
+}
+
+sub vms_operation_delay {
+    my ($self, %args) = @_;
+    my ($vm_names, $operation, $msg) = @args{'vm_names', 'operation', 'msg'};
+    my $vc = $self->{'vc'};
+    my @vms = map {$vc->get_vm($_)} @$vm_names;
+    foreach my $vm (@vms) {
+        print $vm->name . ":" . $msg . "...";
+        sleep(5);
         eval
         {
             $operation->($vm);
@@ -1009,6 +1032,27 @@ sub gen_network_interfaces {
 	    'iface eth0 inet dhcp'."\n\n".
 	    'auto eth1'."\n".
 	    'iface eth1 inet static'."\n".
+	    'address '.$ip."\n".
+	    'netmask 255.255.255.0'."\n".
+	    'network 192.168.1.0'."\n".
+	    'broadcast 192.168.1.255'."\n".
+	    'gateway 192.168.1.254'."\n");
+        close NET_INT;
+    }
+	else {
+	    die("\ncannot generate network interfaces\n");
+	}
+}
+
+
+sub gen_network_interfaces_new {
+    my($self,$file,$ip) = @_;
+    #print $ip."\n";
+    if(open(NET_INT,">".$file)) {
+	print(NET_INT "auto lo"."\n".
+	    'iface lo inet loopback'."\n\n".
+	    'auto eth0'."\n".
+	    'iface eth0 inet static'."\n".
 	    'address '.$ip."\n".
 	    'netmask 255.255.255.0'."\n".
 	    'network 192.168.1.0'."\n".
@@ -1517,7 +1561,7 @@ sub config_network {
     print ("Configuring network on compute nodes.");    
     my @node_managers = @$nm_list;
     foreach (@$cn_list) {
-        $self-> handle_vm_network($_, $ip_host_mapping{$self->remove_underscore($_)});
+        $self-> handle_vm_network_new($_, $ip_host_mapping{$self->remove_underscore($_)});
         my $indent = $index % $host_num;
         my $peer_nm = $node_managers[$indent];
         $self-> handle_nfs_client($_, $ip_host_mapping{$self->remove_underscore($peer_nm)});
@@ -1865,6 +1909,36 @@ sub handle_vm_network {
     #$cluster->reset_vm();
     #reset vm
 }
+
+
+sub handle_vm_network_new {
+    
+    my ($self, $vm_name, $vm_ip) =@_;
+
+    #print ("Debug: handle network for vm: ".$vm_name."\n");
+    my $vc = $self->{'vc'};
+
+    # handle hosts
+    $vc->vix_put_file($vm_name,'./conf/general/hosts', '/etc/hosts');
+
+    # handle hostname 
+    my $tmp_dir_path = './conf/general/'.$vm_name;
+    my $cmd_create_tmp = "mkdir -p ".$tmp_dir_path;        
+    `$cmd_create_tmp`;
+    # host name is vm name after removing "_"
+    $self->write_to_file($tmp_dir_path.'/hostname', $self->remove_underscore($vm_name)."\n");
+    $vc->vix_put_file($vm_name, $tmp_dir_path.'/hostname', '/etc/hostname');
+    
+    # handle network interface
+    $self->gen_network_interfaces_new('./conf/tmp/interfaces', $vm_ip);
+    $vc->vix_put_file($vm_name,'./conf/tmp/interfaces', '/etc/network/interfaces');
+
+    # cleanup nic cache
+    $vc->vix_delete_file($vm_name, '/etc/udev/rules.d/70-persistent-net.rules');
+    #$cluster->reset_vm();
+    #reset vm
+}
+
 
 sub handle_nfs_client {
     my ($self, $vm_name, $node_manager_ip) =@_;

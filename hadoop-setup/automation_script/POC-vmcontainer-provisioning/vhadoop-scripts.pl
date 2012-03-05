@@ -107,6 +107,8 @@ sub main {
         $cluster->poweroff();
     } elsif($operation eq 'reset'){
         $cluster->reset();
+    } elsif($operation eq 'resetcn'){
+        $cluster->reset_computenodes();
     } elsif($operation eq 'shutdown'){
         $cluster->shutdown();
     } elsif($operation eq 'deploy'){
@@ -114,6 +116,7 @@ sub main {
 	$cluster->deploy_new();
     } elsif($operation eq 'debug'){
         #$cluster->yarn_config();
+        $cluster->generate_credential();
         $cluster->start_yarn();
     } elsif($operation eq 'test'){
 	$cluster->test();
