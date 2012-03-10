@@ -107,11 +107,6 @@ void BdfsServiceImpl::ReadFile(::google::protobuf::RpcController* controller,
       fprintf(stderr, "CopyOut: Read of bdfs file failed with %d\n", status);
       goto out;
    }
-   if (write(1, buf, bytesRead) != bytesRead) {
-      char buf[100];
-      fprintf(stderr, "CopyOut: write failed: %s",
-            strerror_r(errno, buf, sizeof(buf)));
-   }
 
 out:
    response->set_buffer(buf, bytesRead);
