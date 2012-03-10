@@ -112,11 +112,11 @@ void BdfsServiceImpl::ReadFile(::google::protobuf::RpcController* controller,
       fprintf(stderr, "CopyOut: write failed: %s",
             strerror_r(errno, buf, sizeof(buf)));
    }
-   out:
+
+out:
    response->set_buffer(buf, bytesRead);
    returnstatus->set_code(convert_status(status));
-        
+
    free(buf);
-}
 }
 

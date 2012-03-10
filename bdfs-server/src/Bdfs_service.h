@@ -38,25 +38,28 @@ namespace BdfsProto {
                   return ReturnStatus::SUCCESS;                                                                                                                
                   break;
                case BdfsServer::NOT_FOUND:
-                 return ReturnStatus::NOT_FOUND;
-                 break;
+                  return ReturnStatus::NOT_FOUND;
+                  break;
                case BdfsServer::EXISTS:
-                 return ReturnStatus::EXISTS;
-                 break;
+                  return ReturnStatus::EXISTS;
+                  break;
                case BdfsServer::PERMISSION_DENIED:
-                 return ReturnStatus::PERMISSION_DENIED;
-                 break;
+                  return ReturnStatus::PERMISSION_DENIED;
+                  break;
                case BdfsServer::INVALID_HANDLE:
-                 return ReturnStatus::INVALID_HANDLE;
-                 break;
+                  return ReturnStatus::INVALID_HANDLE;
+                  break;
                case BdfsServer::INVALID_ARGUMENT:
-                 return ReturnStatus::INVALID_ARGUMENT;
-                 break;
+                  return ReturnStatus::INVALID_ARGUMENT;
+                  break;
                case BdfsServer::NOT_DIRECTORY:
-                 return ReturnStatus::NOT_DIRECTORY;
-                 break;
+                  return ReturnStatus::NOT_DIRECTORY;
+                  break;
             }     
             return ReturnStatus::FAILURE;                                                                                                                
          }
-   };
+   }
+
+};
+
 
