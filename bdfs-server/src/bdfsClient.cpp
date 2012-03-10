@@ -78,7 +78,7 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    readReq.set_filehandle(handle);
    while (1) {
       int64_t bytesRead;
-      //   status = bdfsServer->Read(handle, (char *)buf, bufferSize, offset, bytesRead);
+
       readReq.set_size(bufferSize);
       readReq.set_offset(offset);
       bs.ReadFile(&controller, &readReq, &readResp, NULL);
@@ -97,6 +97,7 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       if (bytesRead == 0) {
          break;
       }
+
       offset += bytesRead;
       if (write(1, buffer.c_str(), bytesRead) != bytesRead) {
          char buf[100];
