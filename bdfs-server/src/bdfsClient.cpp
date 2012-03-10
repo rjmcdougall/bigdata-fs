@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/user.h>
 #include <fcntl.h>
 #include <scsi/sg.h>
 #include <getopt.h>
@@ -29,21 +30,95 @@ static int bufferSize = 65536;
 static int64_t blockSize = 65536;
 
 using namespace std;
-using namespace Bdfs;
+using namespace BdfsProto;
 
-   static void
-List(Bdfs::BdfsService_Stub& bs, const vector<string>& args)
+static void
+Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
    trpc::SocketRpcController controller;
-   Bdfs::ListStatusRequest req;
-   Bdfs::ListStatusResponse resp;
+   BdfsProto::OpenFileRequest openReq;
+   BdfsProto::OpenFileResponse openResp;
+   BdfsProto::ReadFileRequest readReq;
+   BdfsProto::ReadFileResponse readResp;
+   string buffer;
+   int64_t offset = 0;
+   BdfsProto::ReturnStatus status;
+   int64_t handle = 0;
 
-   bs.ListStatus(&controller,&req,&resp,NULL);
-   if(controller.Failed()) {
-      printf("ListStatus failed: %s\n",controller.ErrorText().c_str());
-   } else {
-      printf("ListStatus returned: %d\n",resp.nstatus());
+   if (args.size() != 2) {
+      fprintf(stderr, "cpout src-file\n");
+      return;
    }
+
+   const string& srcFile = args[1];
+   void *buf;
+   if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
+      char buf[100];
+      fprintf(stderr, "CopyOut: posix_memalign failed: %s",
+            strerror_r(errno, buf, sizeof(buf)));
+      return;
+   }
+
+   openReq.set_name(srcFile);
+   bs.OpenFile(&controller, &openReq, &openResp, NULL);
+   handle = openResp.filehandle();
+   status = openResp.status();
+   if(controller.Failed()) {
+      printf("OpenFile failed: %s\n",controller.ErrorText().c_str());
+   } else {
+      printf("OpenFile returned: handle %d\n", handle);
+   }
+
+   if (status.code() != ReturnStatus::SUCCESS) {
+      fprintf(stderr, "open(%s) failed\n", srcFile.c_str());
+      goto out;
+   }
+
+
+   readReq.set_filehandle(handle);
+   while (1) {
+      int64_t bytesRead;
+      //   status = bdfsServer->Read(handle, (char *)buf, bufferSize, offset, bytesRead);
+      readReq.set_size(bufferSize);
+      readReq.set_offset(offset);
+      bs.ReadFile(&controller, &readReq, &readResp, NULL);
+      status = readResp.status();
+      buffer = readResp.buffer();
+      bytesRead = buffer.size();
+      if(controller.Failed()) {
+         printf("ReadFile failed: %s\n",controller.ErrorText().c_str());
+      } else {
+         printf("ReadFile returned: %d\n",status.code());
+      }
+      if (status.code() != ReturnStatus::SUCCESS) {
+         fprintf(stderr, "CopyOut: Read of bdfs file failed with %d\n", status.code());
+         goto out;
+      }
+      if (bytesRead == 0) {
+         break;
+      }
+      offset += bytesRead;
+      if (write(1, buffer.c_str(), bytesRead) != bytesRead) {
+         char buf[100];
+         fprintf(stderr, "CopyOut: write failed: %s",
+               strerror_r(errno, buf, sizeof(buf)));
+         goto out;
+      }
+   }
+
+out:
+   if (handle != 0) {
+      //bdfsServer->Close(handle);
+   }
+   free(buf);
+}
+
+   static void
+List(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::ListStatusRequest req;
+   BdfsProto::ListStatusResponse resp;
 
    string dir;
    if (args.size() == 1) {
@@ -51,28 +126,28 @@ List(Bdfs::BdfsService_Stub& bs, const vector<string>& args)
    } else {
       dir = args[1];
    }
+   req.set_name(dir);
+   bs.ListStatus(&controller, &req, &resp, NULL);
+   if(controller.Failed()) {
+      printf("ListStatus failed: %s\n",controller.ErrorText().c_str());
+   } else {
+      printf("ListStatus returned: %d\n",resp.nstatus());
+   }
 
-   /*
-    * BdfsServer::ListStatusResult statusList;
-    BdfsServer::Status status = bdfsServer->ListStatus(dir, statusList);
-    if (status != BdfsServer::SUCCESS) {
-    fprintf(stderr, "List: listStatus failed with %d\n", status);
-    return;
-    }
-    for (int i = 0; i < statusList.list.size(); i++) {
-    if (statusList.list[i]->isDirectory) {
-    printf("%-20s DIR\n", statusList.list[i]->name.c_str());
-    } else {
-    printf("%-20s %lld %lld\n", 
-    statusList.list[i]->name.c_str(), statusList.list[i]->size, 
-    statusList.list[i]->blockSize);
-    }
-    }
-    */
+   for (int i = 0; i < resp.statuses_size(); i++) {
+      const BdfsProto::FileStatus fileStatus = resp.statuses(i);
+      if (fileStatus.isdirectory()) {
+         printf("%-20s DIR\n", fileStatus.name().c_str());
+      } else {
+         printf("%-20s %lld %lld\n", 
+               fileStatus.name().c_str(), fileStatus.size(), 
+               fileStatus.blocksize());
+      }
+   }
 }
 
    static void
-Quit(Bdfs::BdfsService_Stub& bs, const vector<string>& args) 
+Quit(BdfsProto::BdfsService_Stub& bs, const vector<string>& args) 
 {
    exit(0);
 }
@@ -86,18 +161,19 @@ Usage()
 
 struct Command {
    const char *name;
-   void (*cmd)(Bdfs::BdfsService_Stub& bs, const vector<string>& args);
+   void (*cmd)(BdfsProto::BdfsService_Stub& bs, const vector<string>& args);
 };
 
 static Command commands[] = {
    { "ls", List }, 
+   { "cat", Cat }, 
    { "quit", Quit },
 };
 
 
 
    static void
-DoCmd(Bdfs::BdfsService_Stub& bs, vector<string>& args)
+DoCmd(BdfsProto::BdfsService_Stub& bs, vector<string>& args)
 {
    for (int i = 0; i < sizeof(commands) / sizeof(Command); i++) {
       if (args[0] == commands[i].name) {
@@ -212,7 +288,7 @@ int main(int argc, char **argv) {
 
    // Set up the RPC stub
    trpc::SocketRpcChannel channel(cconn);
-   Bdfs::BdfsService_Stub bs(&channel);
+   BdfsProto::BdfsService_Stub bs(&channel);
 
    // launch a worker thread that runs the connection
    ClientThread client(cconn);

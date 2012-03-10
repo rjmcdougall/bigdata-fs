@@ -46,7 +46,6 @@ bool setup_listen()
       return false;
    }   
 
-   // see what listen() assigned for a port
    sa_size = sizeof(struct sockaddr_in);
    if(0 != getsockname(s_listen,(struct sockaddr*)&addr,&sa_size))
    {
@@ -63,7 +62,7 @@ void serve()
 {
    struct sockaddr_in ca;
    trpc::Connection * conn;
-   Bdfs::BdfsServiceImpl server;
+   BdfsProto::BdfsServiceImpl server;
 
    socklen_t ca_sz = sizeof(struct sockaddr_in);
    s_client = accept(s_listen,(struct sockaddr*)&ca,&ca_sz);
@@ -78,6 +77,7 @@ void serve()
 
    conn = new trpc::Connection(s_client);
    conn->setService(&server);
+   server.SetBdfsServer(bdfsServer);
    conn->runEventLoop();
 
    delete conn;
@@ -110,7 +110,9 @@ int main(int argc, char**argv)
 
    // establish listening socket & listen
    if(setup_listen()) {
+      printf("Serve() starting\n");
       serve();
+      printf("Serve() finishing\n");
    }
 
    if(s_listen > 0)

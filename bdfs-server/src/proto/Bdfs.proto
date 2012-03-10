@@ -1,14 +1,17 @@
-package Bdfs;
+package BdfsProto;
 option cc_generic_services = true;
 
 service BdfsService
 {
    rpc ListStatus (ListStatusRequest) returns (ListStatusResponse);
+   rpc CreateFile (CreateFileRequest) returns (CreateFileResponse);
+   rpc OpenFile (OpenFileRequest) returns (OpenFileResponse);
+   rpc ReadFile (ReadFileRequest) returns (ReadFileResponse);
 }
 
 message ListStatusRequest
 {
-   required string path = 1;
+   required string name = 1;
 }
 
 message ListStatusResponse
@@ -23,6 +26,66 @@ message FileStatus
    required int64 size = 2;     
    required int64 blockSize = 3;
    required bool isDirectory = 4; 
+}
+
+message CreateFileRequest
+{
+   required string name = 1;
+   required int64 filehandle = 2;
+   required FsPermission permission = 3;
+   optional bool overwrite = 4;
+   optional int32 replication = 5;
+   optional int64 blocksize = 6;
+}
+
+message CreateFileResponse
+{
+   required int64 filehandle = 1;
+   required ReturnStatus status = 2;
+}
+
+message ReturnStatus
+{
+   enum StatusCode {
+      SUCCESS = 1;
+      FAILURE = 2;
+      NOT_FOUND = 3;
+      EXISTS = 4;
+      PERMISSION_DENIED = 5;
+      INVALID_HANDLE = 6;
+      INVALID_ARGUMENT = 7;
+      NOT_DIRECTORY = 8;
+   }
+   required StatusCode code = 1;
+}
+
+message FsPermission 
+{
+   required int64 permission = 1;
+}
+
+message OpenFileRequest
+{
+   required string name = 1;
+}
+
+message OpenFileResponse
+{
+   required int64 filehandle = 1;
+   required ReturnStatus status = 2;
+}
+
+message ReadFileRequest
+{
+   required int64 filehandle = 1;
+   required int64 size = 2;
+   required int64 offset = 3;
+}
+
+message ReadFileResponse
+{
+   required bytes buffer = 1;
+   required ReturnStatus status = 2;
 }
 
 
