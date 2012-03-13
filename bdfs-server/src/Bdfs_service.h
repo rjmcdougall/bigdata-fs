@@ -16,20 +16,67 @@ namespace BdfsProto {
 
          virtual void ListStatus(::google::protobuf::RpcController* controller,
                const ::BdfsProto::ListStatusRequest* request,
-               ::BdfsProto::ListStatusResponse* response,
+               ::BdfsProto::BdfsResponse* response,
                ::google::protobuf::Closure* done);
 
-         virtual void OpenFile(::google::protobuf::RpcController* controller,
-               const ::BdfsProto::OpenFileRequest* request,
-               ::BdfsProto::OpenFileResponse* response,
+         virtual void Open(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::OpenRequest* request,
+               ::BdfsProto::BdfsResponse* response,
                ::google::protobuf::Closure* done);
 
-         virtual void ReadFile(::google::protobuf::RpcController* controller,
-               const ::BdfsProto::ReadFileRequest* request,
-               ::BdfsProto::ReadFileResponse* response,
+         virtual void Read(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::ReadRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void Write(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::WriteRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void CreateFile(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::CreateFileRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void Flush(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::FlushRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void Close(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::CloseRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void CreateObject(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::CreateObjectRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void DeleteFile(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::DeleteFileRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void Mkdir(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::MkdirRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
+         virtual void GetObjectList(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::GetObjectListRequest* request,
+               ::BdfsProto::BdfsResponse* response,
                ::google::protobuf::Closure* done);
 
       private:
+         BdfsServer::FsPermission convert_permission_to(const BdfsProto::FsPermission& permission) 
+         {
+                BdfsServer::FsPermission return_permission;
+                return_permission = permission.perm();
+                return return_permission;
+         }
+
          BdfsProto::ReturnStatus_StatusCode convert_status(BdfsServer::Status& status) 
          {
             switch (status)
@@ -58,8 +105,7 @@ namespace BdfsProto {
             }     
             return ReturnStatus::FAILURE;                                                                                                                
          }
-   }
+   };
 
-};
-
+}
 

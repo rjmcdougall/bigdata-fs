@@ -32,17 +32,33 @@ static int64_t blockSize = 65536;
 using namespace std;
 using namespace BdfsProto;
 
+
+static bool checkReply(trpc::SocketRpcController& controller, BdfsProto::BdfsResponse& resp, string name)
+{
+   BdfsProto::ReturnStatus status;
+   if(controller.Failed()) {
+      printf("%s failed\n", name.c_str());
+      return false;
+   }
+
+   status = resp.status();
+   if (status.code() != ReturnStatus::SUCCESS) {
+      fprintf(stderr, "%s failed\n", name.c_str());
+      return false;
+   }
+   return true;
+}
+
 static void
 Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
    trpc::SocketRpcController controller;
-   BdfsProto::OpenFileRequest openReq;
-   BdfsProto::OpenFileResponse openResp;
-   BdfsProto::ReadFileRequest readReq;
-   BdfsProto::ReadFileResponse readResp;
+   BdfsProto::OpenRequest openReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReadRequest readReq;
+   BdfsProto::CloseRequest closeReq;
    string buffer;
    int64_t offset = 0;
-   BdfsProto::ReturnStatus status;
    int64_t handle = 0;
 
    if (args.size() != 2) {
@@ -60,20 +76,11 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    }
 
    openReq.set_name(srcFile);
-   bs.OpenFile(&controller, &openReq, &openResp, NULL);
-   handle = openResp.filehandle();
-   status = openResp.status();
-   if(controller.Failed()) {
-      printf("OpenFile failed: %s\n",controller.ErrorText().c_str());
-   } else {
-      printf("OpenFile returned: handle %d\n", handle);
-   }
-
-   if (status.code() != ReturnStatus::SUCCESS) {
-      fprintf(stderr, "open(%s) failed\n", srcFile.c_str());
+   bs.Open(&controller, &openReq, &resp, NULL);
+   handle = resp.filehandle();
+   if (checkReply(controller, resp, std::string("Open")) != true) {
       goto out;
    }
-
 
    readReq.set_filehandle(handle);
    while (1) {
@@ -81,23 +88,16 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 
       readReq.set_size(bufferSize);
       readReq.set_offset(offset);
-      bs.ReadFile(&controller, &readReq, &readResp, NULL);
-      status = readResp.status();
-      buffer = readResp.buffer();
-      bytesRead = buffer.size();
-      if(controller.Failed()) {
-         printf("ReadFile failed: %s\n",controller.ErrorText().c_str());
-      } else {
-         printf("ReadFile returned: %d\n",status.code());
-      }
-      if (status.code() != ReturnStatus::SUCCESS) {
-         fprintf(stderr, "CopyOut: Read of bdfs file failed with %d\n", status.code());
+      bs.Read(&controller, &readReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Read")) != true) {
          goto out;
       }
+
+      buffer = resp.buffer();
+      bytesRead = buffer.size();
       if (bytesRead == 0) {
          break;
       }
-
       offset += bytesRead;
       if (write(1, buffer.c_str(), bytesRead) != bytesRead) {
          char buf[100];
@@ -109,17 +109,192 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 
 out:
    if (handle != 0) {
-      //bdfsServer->Close(handle);
+      closeReq.set_filehandle(handle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Close")) != true) {
+         goto out;
+      }
    }
    free(buf);
 }
+
+   static void
+CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::CreateFileRequest createReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::WriteRequest writeReq;
+   BdfsProto::FlushRequest flushReq;
+   BdfsProto::CloseRequest closeReq;
+   BdfsProto::FsPermission *permission = createReq.mutable_permission();
+
+   string buffer;
+   int64_t offset = 0;
+   int64_t handle = 0;
+
+   if (args.size() != 3) {
+      fprintf(stderr, "cpin src-file dest-file\n");
+      return;
+   }
+
+   const string& srcFile = args[1];
+   const string& dstFile = args[2];
+
+   void *buf;
+   if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
+      char errBuf[100];
+      fprintf(stderr, "CopyIn: posix_memalign failed: %s",
+            strerror_r(errno, errBuf, sizeof(errBuf)));
+      return;
+   }
+
+   int fd = open(srcFile.c_str(), O_RDONLY);
+   if (fd < 0) {
+      perror(srcFile.c_str());
+      goto out;
+   }
+
+   createReq.set_name(dstFile);
+   createReq.set_overwrite(false);
+   createReq.set_replication(1);
+   createReq.set_blocksize(blockSize);
+   permission->set_perm(0);
+   bs.CreateFile(&controller, &createReq, &resp, NULL);
+   if (checkReply(controller, resp, std::string("CreateFile")) != true) {
+      goto out;
+   }
+
+   handle = resp.filehandle();
+   writeReq.set_filehandle(handle);
+
+   offset = 0;
+   while (1) {
+      int len = read(fd, buf, bufferSize);
+      if (len < 0) {
+         char errBuf[100];
+         fprintf(stderr, "CopyIn: read failed: %s",
+               strerror_r(errno, errBuf, sizeof(errBuf)));
+         goto out;
+      } else if (len == 0) {
+         break;
+      }
+
+      writeReq.set_size(len);
+      writeReq.set_offset(offset);
+      writeReq.set_buffer((const char *)buf);
+      bs.Write(&controller, &writeReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Write")) != true) {
+         goto out;
+      }
+
+      offset += len;
+   }
+
+   flushReq.set_filehandle(handle);
+   bs.Flush(&controller, &flushReq, &resp, NULL);
+   if (checkReply(controller, resp, std::string("Flush")) != true) {
+      goto out;
+   }
+
+out:
+   if (handle != 0) {
+      closeReq.set_filehandle(handle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      checkReply(controller, resp, std::string("Close"));
+   }
+   if (fd < 0) {
+      close(fd);
+   }
+   free(buf);
+}
+
+static void
+CopyOut(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::OpenRequest openReq;
+   BdfsProto::ReadRequest readReq;
+   BdfsProto::FlushRequest flushReq;
+   BdfsProto::CloseRequest closeReq;
+   BdfsProto::BdfsResponse resp;
+   int64_t handle = 0;
+   int64_t offset = 0;
+   int fd = -1;
+   string buffer;
+
+   if (args.size() != 3) {
+      fprintf(stderr, "cpout src-file dest-file\n");
+      return;
+   }
+
+   const string& srcFile = args[1];
+   const string& dstFile = args[2];
+   void *buf;
+   if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
+      char buf[100];
+      fprintf(stderr, "CopyOut: posix_memalign failed: %s",
+              strerror_r(errno, buf, sizeof(buf)));
+      return;
+   }
+
+   openReq.set_name(srcFile);
+   bs.Open(&controller, &openReq, &resp, NULL);
+   handle = resp.filehandle();
+   if (checkReply(controller, resp, std::string("Open")) != true) {
+      goto out;
+   }
+
+   fd = open(dstFile.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0666);
+   if (fd < 0) {
+      perror(dstFile.c_str());
+      goto out;
+   }
+
+   readReq.set_filehandle(handle);
+   while (1) {
+      int64_t bytesRead;
+
+      readReq.set_size(bufferSize);
+      readReq.set_offset(offset);
+      bs.Read(&controller, &readReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Read")) != true) {
+         goto out;
+      }
+
+      buffer = resp.buffer();
+      bytesRead = buffer.size();
+      if (bytesRead == 0) {
+         break;
+      }
+      offset += bytesRead;
+      if (write(fd, buffer.c_str(), bytesRead) != bytesRead) {
+         char buf[100];
+         fprintf(stderr, "CopyOut: write failed: %s",
+                 strerror_r(errno, buf, sizeof(buf)));
+         goto out;
+      }
+   }
+
+out:
+   if (handle != 0) {
+      closeReq.set_filehandle(handle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      checkReply(controller, resp, ("Close"));
+   }
+   if (fd < 0) {
+      close(fd);
+   }
+   free(buf);
+}
+
 
    static void
 List(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
    trpc::SocketRpcController controller;
    BdfsProto::ListStatusRequest req;
-   BdfsProto::ListStatusResponse resp;
+   BdfsProto::BdfsResponse resp;
 
    string dir;
    if (args.size() == 1) {
@@ -127,12 +302,11 @@ List(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    } else {
       dir = args[1];
    }
+
    req.set_name(dir);
    bs.ListStatus(&controller, &req, &resp, NULL);
-   if(controller.Failed()) {
-      printf("ListStatus failed: %s\n",controller.ErrorText().c_str());
-   } else {
-      printf("ListStatus returned: %d\n",resp.nstatus());
+   if (checkReply(controller, resp, std::string("ListStatus")) != true) {
+      goto out;
    }
 
    for (int i = 0; i < resp.statuses_size(); i++) {
@@ -145,6 +319,252 @@ List(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
                fileStatus.blocksize());
       }
    }
+out:
+   ;
+}
+
+static void
+Remove(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::DeleteFileRequest deleteReq;
+   BdfsProto::BdfsResponse resp;
+
+   if (args.size() != 2) {
+      fprintf(stderr, "Remove: filename\n");
+      return;
+   }
+   const string& objectName = args[1];
+   deleteReq.set_name(objectName);
+   bs.DeleteFile(&controller, &deleteReq, &resp, NULL);
+   checkReply(controller, resp, std::string("DeleteFile"));
+}
+
+static void
+MkDir(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::MkdirRequest mkdirReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::FsPermission *permission = mkdirReq.mutable_permission();
+
+   if (args.size() != 2) {
+      fprintf(stderr, "MkDir: filename\n");
+      return;
+   }
+   const string& objectName = args[1];
+   mkdirReq.set_name(objectName);
+   permission->set_perm(0);
+   bs.Mkdir(&controller, &mkdirReq, &resp, NULL);
+   checkReply(controller, resp, std::string("Mkdir"));
+}
+
+static void
+CreateObject(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::CreateObjectRequest crReq;
+   BdfsProto::BdfsResponse resp;
+
+   if (args.size() != 4) {
+      fprintf(stderr, "createobj object-name block-size num-blocks\n");
+      return;
+   }
+
+   const string& objectName = args[1];
+   int blockSize = strtol(args[2].c_str(), NULL, 0);
+   int numBlocks = strtol(args[3].c_str(), NULL, 0);
+
+   crReq.set_name(objectName);
+   crReq.set_size(blockSize);
+   crReq.set_numblocks(numBlocks);
+   bs.CreateObject(&controller, &crReq, &resp, NULL);
+   checkReply(controller, resp, std::string("CreateObject"));
+}
+
+static void
+ReadPerf(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::OpenRequest openReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReadRequest readReq;
+   BdfsProto::CloseRequest closeReq;
+   string buffer;
+   int64_t handle = 0;
+   int64_t offset = 0;
+   double startTime = 0;
+   double endTime = 0;
+
+   if (args.size() != 2) {
+      fprintf(stderr, "rdperf src-file\n");
+      return;
+   }
+
+   const string& srcFile = args[1];
+
+   openReq.set_name(srcFile);
+   bs.Open(&controller, &openReq, &resp, NULL);
+   handle = resp.filehandle();
+   if (checkReply(controller, resp, std::string("Open")) != true) {
+      goto out;
+   }
+
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   startTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+   readReq.set_filehandle(handle);
+   offset = 0;
+   while (1) {
+      int64_t bytesRead;
+      readReq.set_size(bufferSize);
+      readReq.set_offset(offset);
+      bs.Read(&controller, &readReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Read")) != true) {
+         goto out;
+      }
+
+      buffer = resp.buffer();
+      bytesRead = buffer.size();
+      if (bytesRead == 0) {
+         break;
+      }
+      offset += bytesRead;
+   }
+
+   gettimeofday(&tv, NULL);
+   endTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+   printf("%0.2f seconds to read %d bytes\n", (endTime - startTime) / 1000000, 
+          offset);
+
+out:
+   if (handle != 0) {
+      closeReq.set_filehandle(handle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      checkReply(controller, resp, std::string("Close"));
+   }
+}
+
+static void
+WritePerf(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::OpenRequest openReq;
+   BdfsProto::WriteRequest writeReq;
+   BdfsProto::FlushRequest flushReq;
+   BdfsProto::CloseRequest closeReq;
+   BdfsProto::BdfsResponse resp;
+   int64_t handle = 0;
+   int fd = -1;
+   string buffer;
+   int64_t offset = 0;
+   double startTime = 0;
+   double endTime = 0;
+
+   if (args.size() != 3) {
+      fprintf(stderr, "wrperf dst-file filemb\n");
+      return;
+   }
+
+   void *buf;
+   if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
+      char buf[100];
+      fprintf(stderr, "CopyOut: posix_memalign failed: %s",
+              strerror_r(errno, buf, sizeof(buf)));
+      return;
+   }
+
+   const string& dstFile = args[1];
+   int fileSize = strtol(args[2].c_str(), NULL, 0) * 1024 * 1024;
+
+   openReq.set_name(dstFile);
+   bs.Open(&controller, &openReq, &resp, NULL);
+   handle = resp.filehandle();
+   if (checkReply(controller, resp, std::string("Open")) != true) {
+      goto out;
+   }
+
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   startTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+   offset = 0;
+   while (offset < fileSize) {
+      writeReq.set_size(bufferSize);
+      writeReq.set_offset(offset);
+      writeReq.set_buffer((const char *)buf);
+      bs.Write(&controller, &writeReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Write")) != true) {
+         goto out;
+      }
+      offset += bufferSize;
+   }
+
+   flushReq.set_filehandle(handle);
+   bs.Flush(&controller, &flushReq, &resp, NULL);
+   if (checkReply(controller, resp, std::string("Flush")) != true) {
+      goto out;
+   }
+
+   gettimeofday(&tv, NULL);
+   endTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+   printf("%0.2f seconds to write %d bytes\n", (endTime - startTime) / 1000000, 
+          fileSize);
+
+out:
+   if (handle != 0) {
+      closeReq.set_filehandle(handle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      checkReply(controller, resp, std::string("Close"));
+   }
+   free(buf);          
+}
+
+
+static void
+BlockSize(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   if (args.size() == 1) {
+      printf("%lld\n", blockSize);
+   } else {
+      blockSize = strtol(args[1].c_str(), NULL, 0);
+   }
+}
+
+
+static void
+BufferSize(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   if (args.size() == 1) {
+      printf("%d\n", bufferSize);
+   } else {
+      bufferSize = strtol(args[1].c_str(), NULL, 0);
+   }
+}
+
+static void
+ListObjects(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::GetObjectListRequest req;
+   BdfsProto::BdfsResponse resp;
+
+   bs.GetObjectList(&controller, &req, &resp, NULL);
+   if (checkReply(controller, resp, std::string("GetObjectList")) != true) {
+      goto out;
+   }
+
+   for (int i = 0; i < resp.objects_size(); i++) {
+      const BdfsProto::Object object = resp.objects(i);
+      printf("%-10s oid=%lld blockSize=%lld numBlocks=%d freeBlocks=%d\n",
+            object.name().c_str(), object.oid(), object.blocksize(),
+            object.numblocks(), object.freeblocks());
+   }
+   out:
+   ;
 }
 
    static void
@@ -166,11 +586,21 @@ struct Command {
 };
 
 static Command commands[] = {
-   { "ls", List }, 
    { "cat", Cat }, 
+   { "cpin", CopyIn },
+   { "cpout", CopyOut },
+   { "ls", List }, 
+   { "rm", Remove },
+   { "mkdir", MkDir },
+   { "rdperf", ReadPerf },
+   { "wrperf", WritePerf },
+   { "createobj", CreateObject },
+   { "bufsize", BufferSize },
+   { "blocksize", BlockSize },
+   { "lsobj", ListObjects },
    { "quit", Quit },
+   { "exit", Quit },
 };
-
 
 
    static void
@@ -193,9 +623,7 @@ class ClientThread
 
       void start()
       {
-         fprintf(stderr,"ClientThread start() invoked\n");
          m_conn->runEventLoop();
-         fprintf(stderr,"ClientThread RunEventLoop finished\n");
       }
 
    private:

@@ -16,8 +16,8 @@ void BdfsServiceImpl::SetBdfsServer(BdfsServer *bdfsServer)
 }
 
 void BdfsServiceImpl::ListStatus(::google::protobuf::RpcController* controller,
-      const ::BdfsProto::ListStatusRequest* request,
-      ::BdfsProto::ListStatusResponse* response,
+      const ::BdfsProto::ListStatusRequest *request,
+      ::BdfsProto::BdfsResponse *response,
       ::google::protobuf::Closure* done)
 {
    string name;
@@ -60,9 +60,9 @@ void BdfsServiceImpl::ListStatus(::google::protobuf::RpcController* controller,
       done->Run();
 }
 
-void BdfsServiceImpl::OpenFile(::google::protobuf::RpcController* controller,
-      const ::BdfsProto::OpenFileRequest* request,
-      ::BdfsProto::OpenFileResponse* response,
+void BdfsServiceImpl::Open(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::OpenRequest* request,
+      ::BdfsProto::BdfsResponse* response,
       ::google::protobuf::Closure* done)
 {
    BdfsServer::FileHandle handle = 0;
@@ -74,7 +74,6 @@ void BdfsServiceImpl::OpenFile(::google::protobuf::RpcController* controller,
    if (status != BdfsServer::SUCCESS) {
       fprintf(stderr, "open(%s) failed with %d\n", srcFile.c_str(), status);
    }
-   fprintf(stderr, "open(%s) succeeded with %d\n", srcFile.c_str(), status);
    response->set_filehandle(handle);
    returnstatus->set_code(convert_status(status));
 
@@ -82,9 +81,9 @@ void BdfsServiceImpl::OpenFile(::google::protobuf::RpcController* controller,
       done->Run();
 }
 
-void BdfsServiceImpl::ReadFile(::google::protobuf::RpcController* controller,
-      const ::BdfsProto::ReadFileRequest* request,
-      ::BdfsProto::ReadFileResponse* response,
+void BdfsServiceImpl::Read(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::ReadRequest* request,
+      ::BdfsProto::BdfsResponse* response,
       ::google::protobuf::Closure* done)
 {
    int64_t bytesRead;
@@ -92,7 +91,6 @@ void BdfsServiceImpl::ReadFile(::google::protobuf::RpcController* controller,
    BdfsServer::FileHandle handle = request->filehandle();
    BdfsServer::Status status = BdfsServer::SUCCESS;
    BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
-
 
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, request->size()) < 0) {
@@ -113,5 +111,206 @@ out:
    returnstatus->set_code(convert_status(status));
 
    free(buf);
+
+   if (done)
+      done->Run();
+}
+
+void BdfsServiceImpl::Write(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::WriteRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::FileHandle handle = request->filehandle();
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+   string buf;
+
+   buf = request->buffer();
+
+   status = bdfsServer->Write(handle, (void *)buf.c_str(), request->size(), request->offset());
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "Write of bdfs file failed with %d\n", status);
+      goto out;
+   }
+   printf("write: %lld bytes, offset %lld\n", request->size(), request->offset());
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   // Delete string buf?
+
+   if (done)
+      done->Run();
+
+}
+
+void BdfsServiceImpl::Flush(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::FlushRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::FileHandle handle = request->filehandle();
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+
+   status = bdfsServer->Flush(handle);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "Flush of bdfs file failed with %d\n", status);
+      goto out;
+   }
+   printf("Flush file %d\n", status);
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   if (done)
+      done->Run();
+}
+
+void BdfsServiceImpl::Close(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::CloseRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::FileHandle handle = request->filehandle();
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+
+   status = bdfsServer->Close(handle);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "Close of bdfs file failed with %d\n", status);
+      goto out;
+   }
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   if (done)
+      done->Run();
+}
+
+void BdfsServiceImpl::CreateFile(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::CreateFileRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::FileHandle handle = 0;
+   // Need to check if exists 
+   bool overwrite = request->overwrite();
+   uint32_t replication = request->replication();
+   uint64_t blocksize = request->blocksize();
+   const string& dstFile = request->name();
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+   //BdfsProto::FsPermission p = request->permission();
+   //printf("name = %s, permission = %d\n", dstFile.c_str(), p.perm());
+
+   BdfsServer::FsPermission fspermission = convert_permission_to(request->permission());
+
+   status = bdfsServer->CreateFile(dstFile, fspermission, overwrite, replication, blocksize, handle);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "createfile(%s) failed with %d\n", dstFile.c_str(), status);
+   }
+   response->set_filehandle(handle);
+   returnstatus->set_code(convert_status(status));
+
+   if(done)
+      done->Run();
+}
+
+void BdfsServiceImpl::CreateObject(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::CreateObjectRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+
+   status = bdfsServer->CreateObject(request->name(), request->size(), request->numblocks());
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "CreateObject failed with %d\n", status);
+      goto out;
+   }
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   if (done)
+      done->Run();
+}
+
+void BdfsServiceImpl::DeleteFile(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::DeleteFileRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+
+   status = bdfsServer->DeleteFile(request->name());
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "DeleteFile failed with %d\n", status);
+      goto out;
+   }
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   if (done)
+      done->Run();
+}
+
+void BdfsServiceImpl::Mkdir(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::MkdirRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+   BdfsServer::FsPermission fspermission = convert_permission_to(request->permission());
+
+   status = bdfsServer->Mkdir(request->name(), fspermission);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "Mkdir failed with %d\n", status);
+      goto out;
+   }
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   if (done)
+      done->Run();
+}
+
+void BdfsServiceImpl::GetObjectList(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::GetObjectListRequest* request,
+      ::BdfsProto::BdfsResponse* response,
+      ::google::protobuf::Closure* done)
+{
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+   vector<BdfsServer::ObjectInfo> objects;
+   BdfsProto::Object *object;
+
+   status = bdfsServer->GetObjectList(objects);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "GetObjectList failed with %d\n", status);
+      goto out;
+   }
+   for (int i = 0; i < objects.size(); i++) {
+      object = response->add_objects();
+      object->set_name(objects[i].info.name);
+      object->set_oid(objects[i].info.oid);
+      object->set_blocksize(objects[i].info.blockSize);
+      object->set_numblocks(objects[i].info.numBlocks);
+      object->set_freeblocks(objects[i].info.freeBlocks);
+   }
+
+out:
+   returnstatus->set_code(convert_status(status));
+
+   if (done)
+      done->Run();
 }
 

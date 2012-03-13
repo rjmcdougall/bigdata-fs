@@ -3,10 +3,17 @@ option cc_generic_services = true;
 
 service BdfsService
 {
-   rpc ListStatus (ListStatusRequest) returns (ListStatusResponse);
-   rpc CreateFile (CreateFileRequest) returns (CreateFileResponse);
-   rpc OpenFile (OpenFileRequest) returns (OpenFileResponse);
-   rpc ReadFile (ReadFileRequest) returns (ReadFileResponse);
+   rpc ListStatus (ListStatusRequest) returns (BdfsResponse);
+   rpc CreateFile (CreateFileRequest) returns (BdfsResponse);
+   rpc Open (OpenRequest) returns (BdfsResponse);
+   rpc Read (ReadRequest) returns (BdfsResponse);
+   rpc Write (WriteRequest) returns (BdfsResponse);
+   rpc Flush (FlushRequest) returns (BdfsResponse);
+   rpc Close (CloseRequest) returns (BdfsResponse);
+   rpc CreateObject (CreateObjectRequest) returns (BdfsResponse);
+   rpc DeleteFile (DeleteFileRequest) returns (BdfsResponse);
+   rpc Mkdir (MkdirRequest) returns (BdfsResponse);
+   rpc GetObjectList (GetObjectListRequest) returns (BdfsResponse);
 }
 
 message ListStatusRequest
@@ -14,11 +21,25 @@ message ListStatusRequest
    required string name = 1;
 }
 
-message ListStatusResponse
+message BdfsResponse
 {
-   required int32 nstatus = 1;
-   repeated FileStatus statuses = 2;
+   optional ReturnStatus status = 1;
+   optional int64 filehandle = 2;
+   optional int32 nstatus = 3;
+   optional bytes buffer = 4;
+   repeated FileStatus statuses = 5;
+   repeated Object objects = 6;
 }
+
+message Object 
+{
+   required string name = 1;
+   required int64 oid = 2;
+   required int64 blocksize = 3;
+   required int64 numblocks = 4;
+   required int64 freeblocks = 5;
+}
+
 
 message FileStatus
 {
@@ -31,17 +52,10 @@ message FileStatus
 message CreateFileRequest
 {
    required string name = 1;
-   required int64 filehandle = 2;
-   required FsPermission permission = 3;
-   optional bool overwrite = 4;
-   optional int32 replication = 5;
-   optional int64 blocksize = 6;
-}
-
-message CreateFileResponse
-{
-   required int64 filehandle = 1;
-   required ReturnStatus status = 2;
+   required FsPermission permission = 2;
+   optional bool overwrite = 3;
+   optional int32 replication = 4;
+   optional int64 blocksize = 5;
 }
 
 message ReturnStatus
@@ -61,31 +75,61 @@ message ReturnStatus
 
 message FsPermission 
 {
-   required int64 permission = 1;
+   required int64 perm = 1;
 }
 
-message OpenFileRequest
+message OpenRequest
 {
    required string name = 1;
 }
 
-message OpenFileResponse
-{
-   required int64 filehandle = 1;
-   required ReturnStatus status = 2;
-}
-
-message ReadFileRequest
+message ReadRequest
 {
    required int64 filehandle = 1;
    required int64 size = 2;
    required int64 offset = 3;
 }
 
-message ReadFileResponse
+message WriteRequest
 {
-   required bytes buffer = 1;
-   required ReturnStatus status = 2;
+   required int64 filehandle = 1;
+   required bytes buffer = 2;
+   required int64 size = 3;
+   required int64 offset = 4;
 }
+
+message FlushRequest
+{
+   required int64 filehandle = 1;
+}
+
+message CloseRequest
+{
+   required int64 filehandle = 1;
+}
+
+message CreateObjectRequest
+{
+   required string name = 1;
+   required int64 size = 2;
+   required int64 numblocks = 3;
+}
+
+message DeleteFileRequest
+{
+   required string name = 1;
+}
+
+message MkdirRequest
+{
+   required string name = 1;
+   required FsPermission permission = 2;
+}
+
+message GetObjectListRequest
+{
+   optional string name = 1;
+}
+
 
 
