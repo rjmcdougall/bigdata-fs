@@ -86,8 +86,8 @@ void serve()
 
 static struct option longOptions[] = {
    { "dev", 1, 0, 'd' },
-   { "host", 1, 0, 'h' },
-   { "port", 1, 0, 'p' },
+   { "dbhost", 1, 0, 'h' },
+   { "dbport", 1, 0, 'p' },
    { "help", 1, 0, 'H' },
    { 0, 0, 0, 0 }
 };
@@ -95,7 +95,7 @@ static struct option longOptions[] = {
 static void
 Usage(char *appName)
 {
-   fprintf(stderr, "%s -d devname -h hostname -p port\n", appName);
+   fprintf(stderr, "%s [--dev -d devname] [--dbhost -h dbhostname] [--dbport -p dbportname] --help\n", appName);
 }
 
 int main(int argc, char**argv)
