@@ -644,7 +644,7 @@ static char *hostName = "localhost";
 static void
 Usage(char *appName) 
 {
-   fprintf(stderr, "%s -h hostname -p port\n", appName);
+   fprintf(stderr, "%s [--fshost -h hostname] [--fsport -p port] --help\n", appName);
    exit(1);
 }
 
@@ -653,8 +653,8 @@ int parse_options(int argc, char**argv)
    int ch;
 
    static struct option long_options[] = {
-      {"host", 1, 0, 'h' },
-      {"port", 1, 0, 'p' },
+      {"fshost", 1, 0, 'h' },
+      {"fsport", 1, 0, 'p' },
       {"help",no_argument,0,'H'},      
    };
 
