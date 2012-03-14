@@ -15,7 +15,6 @@
 VMK_ReturnStatus
 WriteBitmap(BdfsObject *obj)
 {
-BitmapDump(obj->bitmap);
    VMK_ReturnStatus status;
    status = BdfsRWFile(obj->fid, SECTOR_SIZE, 
                        obj->bitmap, obj->bitmap->onDiskSize, BDFS_FILE_WRITE);
