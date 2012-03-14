@@ -4,6 +4,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
+#include <getopt.h>
 
 #include "connection.h"
 #include "Bdfs_service.h"
@@ -33,7 +34,7 @@ bool setup_listen()
    memset(&addr,0,sizeof(struct sockaddr_in));
    addr.sin_family = AF_INET;
    addr.sin_port = htons(0);
-   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   addr.sin_addr.s_addr = htonl(INADDR_ANY);
 
    if(0 != bind(s_listen,(struct sockaddr*)&addr,sizeof(struct sockaddr_in)))
    {
@@ -83,30 +84,71 @@ void serve()
    delete conn;
 }
 
+static struct option longOptions[] = {
+   { "dev", 1, 0, 'd' },
+   { "host", 1, 0, 'h' },
+   { "port", 1, 0, 'p' },
+   { "help", 1, 0, 'H' },
+   { 0, 0, 0, 0 }
+};
+
+static void
+Usage(char *appName)
+{
+   fprintf(stderr, "%s -d devname -h hostname -p port\n", appName);
+}
+
 int main(int argc, char**argv)
 {
+   char *hostName = "localhost";
+   int port = 9160;
+   char *devName = "/dev/sdb";
+
+   int optionIndex;
+   while (1) {
+      int opt = getopt_long(argc, argv, "d:h:p:", longOptions, &optionIndex);
+      if (opt == -1) {
+         break;
+      }
+      switch (opt) {
+      case 'd':
+	 devName = optarg;
+	 break;
+      case 'h':
+         hostName = optarg;
+	 break;
+      case 'p':
+         port = strtol(optarg, NULL, 0);
+	 break;
+      case 'H':
+         Usage(argv[0]);
+	 exit(0);
+      default:
+         Usage(argv[0]);
+	 exit(1);
+      }
+   }
+
    int devFd = -1;
 
 #ifdef NON_ESX_TEST
    StubInit();
 #else
-   if (argc != 2) {
-      Usage();
-   }
-   devFd = open(argv[1], O_RDWR);
+   devFd = open(devName, O_RDWR);
    if (devFd < 0) {
-      perror(argv[1]);
+      perror(devName);
       exit(1);
    }
 #endif
 
+   printf("Connecting to DB at %s:%d\n", hostName, port); fflush(stdout);
+
    BdfsDB *bdfsDB = BdfsDB::GetInstance();
-   bdfsDB->Connect("192.168.191.1", 9160);
+   bdfsDB->Connect(hostName, port);
 
    bdfsServer = new BdfsServer();
 
    bdfsServer->Run(bdfsDB, devFd);
-
 
    // establish listening socket & listen
    if(setup_listen()) {

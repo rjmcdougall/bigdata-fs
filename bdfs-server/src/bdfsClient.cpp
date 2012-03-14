@@ -15,6 +15,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
+#include <netdb.h>
 
 #include <google/protobuf/wire_format_lite.h>
 #include <google/protobuf/io/zero_copy_stream_impl.h>
@@ -567,17 +568,10 @@ ListObjects(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    ;
 }
 
-   static void
+static void
 Quit(BdfsProto::BdfsService_Stub& bs, const vector<string>& args) 
 {
    exit(0);
-}
-
-   static void
-Usage() 
-{
-   fprintf(stderr, "bdfs_server_cli scsi-dev\n");
-   exit(1);
 }
 
 struct Command {
@@ -644,24 +638,41 @@ extern int optopt;
 extern int opterr;
 extern int optreset;
 
+static int port;
+static char *hostName = "localhost";
+
+static void
+Usage(char *appName) 
+{
+   fprintf(stderr, "%s -h hostname -p port\n", appName);
+   exit(1);
+}
+
 int parse_options(int argc, char**argv)
 {
    int ch;
 
    static struct option long_options[] = {
-      {"help",no_argument,0,'h'}
+      {"host", 1, 0, 'h' },
+      {"port", 1, 0, 'p' },
+      {"help",no_argument,0,'H'},      
    };
 
    int option_index = 0;
 
-   while((ch=
-            getopt_long(argc,argv,"h",long_options,&option_index)) != -1)
+   while((ch = getopt_long(argc,argv,"h:p:H",long_options,&option_index)) != -1)
    {
       switch(ch) {
          default:
             printf("Illegal option %c\n",ch);
          case 'h':
-            Usage();
+            hostName = optarg;
+            break;
+         case 'p':
+            port = strtol(optarg, NULL, 0);
+            break;
+         case 'H':
+            Usage(argv[0]);
             exit(1);
       }
    }
@@ -669,38 +680,27 @@ int parse_options(int argc, char**argv)
    return optind;
 }
 
-
-
-
-
 int main(int argc, char **argv) {
-   int devFd = -1;
 
-#ifdef NON_ESX_TEST
-#else
-   if (argc != 2) {
-      Usage();
-   }
-   devFd = open(argv[1], O_RDWR);
-   if (devFd < 0) {
-      perror(argv[1]);
-      exit(1);    
-   }
-#endif
    struct sockaddr_in sa;
-   int port;
    int s;
 
    int argindex = parse_options(argc,argv);
-   if(argindex>argc-1) {
-      Usage();
-      exit(1);
-   }
-   port = atoi(argv[argindex]);
 
+   printf("Connecting to %s:%d\n", hostName, port); fflush(stdout);
+
+   memset(&sa, 0, sizeof(sa));
    sa.sin_family = AF_INET;
    sa.sin_port = htons(port);
-   sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   hostent *he = gethostbyname(hostName);
+   if (he == NULL) {
+      fprintf(stderr, "Unknown host %s\n", hostName);
+      exit(1);
+   } else if (he->h_length != sizeof(sa.sin_addr)) {
+      fprintf(stderr, "Wrong address size: %u\n", he->h_length);
+      exit(1);
+   }
+   memcpy(&sa.sin_addr, he->h_addr, he->h_length);
 
    if(0 > (s = socket(PF_INET,SOCK_STREAM,0))) {
       perror("socket");
