@@ -637,6 +637,8 @@ BdfsServer::Close(FileHandle handle)
       nameMap.erase(fi->path);
       delete fi;
    }
+
+   return SUCCESS;
 }
 
 BdfsServer::Status 
