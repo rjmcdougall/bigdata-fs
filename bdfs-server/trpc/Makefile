@@ -55,7 +55,7 @@ depend: $(DEPS) Makefile
 	$(V)gcc $(INCLUDE) $(DYNCXXFLAGS) -MM $(DEPS) > depend
 
 clean:
-	$(V)rm -f core core.* *.core *.o $(TARG) $(TARG).* $(PROTO_O) depend 
+	$(V)rm -f core core.* *.core *.o proto/*.cc proto/*.h $(TARG) $(TARG).* $(PROTO_O) depend 
 
 distclean: clean
 	$(V)rm -f $(PROTO_CC) $(PROTO_H) 
