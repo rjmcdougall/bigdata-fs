@@ -15,12 +15,12 @@
 #include <bdfs_filter3_defs.h>
 
 #include "bdfsServer.h"
+#include "bdfs_scsi.h"
+
 #define SECTOR_SIZE 512
 
-#define SENSE_LEN 255
 #define BLOCK_LEN 512
 
-unsigned char senseBuffer[SENSE_LEN];
 struct sg_io_hdr *p_hdr;
 static int devFd;
 
@@ -36,89 +36,6 @@ static int64_t nextFileHandle = 1000;
 
 static FILE *logFP;
 
-static struct sg_io_hdr * 
-InitIOHdr() 
-{
-   struct sg_io_hdr * p_scsi_hdr = (struct sg_io_hdr *)malloc(sizeof(struct sg_io_hdr));
-   memset(p_scsi_hdr, 0, sizeof(struct sg_io_hdr));
-   p_scsi_hdr->interface_id = 'S'; /* this is the only choice we have! */
-   p_scsi_hdr->flags = SG_FLAG_LUN_INHIBIT; 
-   return p_scsi_hdr;
-}
-
-static void 
-SetSenseData(struct sg_io_hdr *p_hdr, unsigned char *data, unsigned int length) 
-{
-   p_hdr->sbp = data;
-   p_hdr->mx_sb_len = length;
-}
-
-extern "C" {
-int IssueCommand(char *tag);
-}
-
-#ifndef NON_ESX_TEST
-
-int
-IssueCommand(char *tag)
-{
-   char buf[100];
-   int ret = ioctl(devFd, SG_IO, p_hdr);
-   if (ret < 0) {
-      fprintf(stderr, "%s ioctl failed: %s\n",
-              tag, strerror_r(errno, buf, sizeof(buf)));
-      return errno;
-   }
-
-   if (p_hdr->status == SDSTAT_GOOD) {
-      return 0;
-   }
-
-   int error = EIO;
-   if (p_hdr->status == SDSTAT_CHECK) {
-      fprintf(stderr, "Check condition\n");
-      SCSISenseData *sd = (SCSISenseData *)senseBuffer;
-      switch (sd->key) {
-      case SCSI_SENSE_KEY_ILLEGAL_REQUEST:
-         fprintf(stderr, "SCSI_SENSE_KEY_ILLEGAL_REQUEST\n");
-         error = EINVAL;
-         break;
-      case SCSI_SENSE_KEY_DATA_PROTECT:
-         fprintf(stderr, "SCSI_SENSE_KEY_DATA_PROTECT\n");
-         error = EACCES;
-         break;
-      case SCSI_SENSE_KEY_VENDOR_SPECIFIC: {
-         fprintf(stderr, "SCSI_SENSE_KEY_VENDOR_SPECIFIC\n");
-         BdfsStatus *retStatus = (BdfsStatus *) sd->additional;
-         fprintf(stderr, "status 0x%x\n", *retStatus);
-         switch (*retStatus) {
-         case BDFS_NOT_FOUND:
-            error = ENOENT;
-            break;
-         case BDFS_IO_ERROR:
-            error = EIO;
-            break;
-         case BDFS_FAILURE:
-            error = EIO;
-            break;
-         default:
-            error = EIO;
-            break;
-         }
-         break;
-      }
-      default:
-         error = EIO;
-         break;
-      }
-   }
-
-   fprintf(stderr, "%s failed: %s\n", tag, strerror_r(error, buf, sizeof(buf)));
-   return error;
-}
-
-#endif
-
 static int
 StatObject(uint64 oid, BdfsObjectInfo *info)
 {
@@ -132,7 +49,7 @@ StatObject(uint64 oid, BdfsObjectInfo *info)
    p_hdr->cmdp = (unsigned char *)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   return IssueCommand("StatObject");
+   return SCSIIssueCommand(p_hdr, "StatObject");
 }
 
 static int
@@ -153,7 +70,7 @@ OpenObject(const string& objectName, uint64 oid, BdfsServer::ObjectInfo *obj)
    p_hdr->cmdp = (unsigned char *)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   int status = IssueCommand("OpenObject");
+   int status = SCSIIssueCommand(p_hdr, "OpenObject");
    if (status == 0) {
       obj->oid = oid;
       status = StatObject(obj->oid, &obj->info);
@@ -177,7 +94,7 @@ AllocateBlock(BdfsServer::ObjectInfo *obj, BdfsBlockNumber *blockNum)
    p_hdr->cmdp = (unsigned char*)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   return IssueCommand("AllocateBlock");
+   return SCSIIssueCommand(p_hdr, "AllocateBlock");
 }
 
 static int
@@ -194,7 +111,7 @@ FreeBlock(BdfsServer::ObjectInfo *obj, BdfsBlockNumber blockNum)
    p_hdr->cmdp = (unsigned char*)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   return IssueCommand("FreeBlock");
+   return SCSIIssueCommand(p_hdr, "FreeBlock");
 }
 
 static int
@@ -217,7 +134,7 @@ ReadBlock(BdfsServer::ObjectInfo *obj, BdfsBlockNumber blockNum,
    p_hdr->cmdp = (unsigned char*)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   return IssueCommand("ReadBlock");
+   return SCSIIssueCommand(p_hdr, "ReadBlock");
 }
 
 static int
@@ -240,11 +157,7 @@ WriteBlock(BdfsServer::ObjectInfo *obj, BdfsBlockNumber blockNum,
    p_hdr->cmdp = (unsigned char*)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   return IssueCommand("WriteBlock");
-}
-
-extern "C" {
-   void StubInit();
+   return SCSIIssueCommand(p_hdr, "WriteBlock");
 }
 
 void
@@ -312,7 +225,7 @@ BdfsServer::CreateObject(const string& objectName, int64_t blockSize, int64_t nu
    p_hdr->cmdp = (unsigned char *)&cdb;
    p_hdr->cmd_len = sizeof(cdb);
 
-   int status = IssueCommand("CreateObject");   
+   int status = SCSIIssueCommand(p_hdr, "CreateObject");   
    if (status == 0) {
       bdfsDB->AddObjectMapping(objectName, oid);
       AddObject(objectName, oid);
@@ -897,12 +810,14 @@ BdfsServer::GetFileBlockLocations(const string& path, int64_t start, int64_t len
 }
 
 void 
-BdfsServer::Run(BdfsDB *cf, int scsiDev)
+BdfsServer::Run(BdfsDB *cf, const char *devName)
 {
    logFP = stdout;
    bdfsDB = cf;
-   devFd = scsiDev;
-   p_hdr = InitIOHdr();
-   SetSenseData(p_hdr, senseBuffer, SENSE_LEN);   
+   p_hdr = SCSIInit(devName);
+   if (p_hdr == NULL) {
+      fprintf(stderr, "SCSIInit failed\n");
+      return;
+   }
    BuildObjectList();
 }

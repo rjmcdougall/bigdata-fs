@@ -27,12 +27,17 @@
 #include "proto/Bdfs.pb.h"
 #include "connection.h"
 
+#include <scsi_defs.h>
+#include "bdfs_scsi.h"
+#include <bdfs_filter3_defs.h>
+
 static int bufferSize = 65536;
 static int64_t blockSize = 65536;
-
+static bool fastIO;
 using namespace std;
 using namespace BdfsProto;
 
+struct sg_io_hdr *p_hdr;
 
 static bool checkReply(trpc::SocketRpcController& controller, BdfsProto::BdfsResponse& resp, string name)
 {
@@ -119,7 +124,7 @@ out:
    free(buf);
 }
 
-   static void
+static void
 CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
    trpc::SocketRpcController controller;
@@ -223,21 +228,24 @@ CopyOut(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    int64_t offset = 0;
    int fd = -1;
    string buffer;
+   int srcFileSize;
+   void *bufPtr = NULL;   
 
-   if (args.size() != 3) {
-      fprintf(stderr, "cpout src-file dest-file\n");
-      return;
+   if (fastIO) {
+      if (args.size() != 4) {
+         fprintf(stderr, "cpout src-file dest-file src-file-size\n");
+         return;
+      }
+      srcFileSize = strtol(args[3].c_str(), NULL, 0);
+   } else {
+      if (args.size() != 3) {
+         fprintf(stderr, "cpout src-file dest-file\n");
+         return;
+      }
    }
 
    const string& srcFile = args[1];
    const string& dstFile = args[2];
-   void *buf;
-   if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
-      char buf[100];
-      fprintf(stderr, "CopyOut: posix_memalign failed: %s",
-              strerror_r(errno, buf, sizeof(buf)));
-      return;
-   }
 
    openReq.set_name(srcFile);
    bs.Open(&controller, &openReq, &resp, NULL);
@@ -252,28 +260,63 @@ CopyOut(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       goto out;
    }
 
-   readReq.set_filehandle(handle);
+   if (fastIO) {
+      if (posix_memalign(&bufPtr, PAGE_SIZE, bufferSize) < 0) {
+         char buf[100];
+         fprintf(stderr, "CopyOut: posix_memalign failed: %s",
+                 strerror_r(errno, buf, sizeof(buf)));
+         goto out;
+      }
+   } else {
+      readReq.set_filehandle(handle);
+   }
    while (1) {
       int64_t bytesRead;
 
-      readReq.set_size(bufferSize);
-      readReq.set_offset(offset);
-      bs.Read(&controller, &readReq, &resp, NULL);
-      if (checkReply(controller, resp, std::string("Read")) != true) {
-         goto out;
-      }
+      if (fastIO) {
+         BdfsReadFileCDB cdb;
+         cdb.command = SCSI_CMD_BDFS_READ_FILE;
+         cdb.fid = handle;
+         cdb.vsn = (uint32)(offset >> BDFS_IO_BLOCK_SIZE_SHIFT);
+         p_hdr->dxferp = bufPtr;
+         p_hdr->dxfer_len = bufferSize;
+         p_hdr->dxfer_direction = SG_DXFER_FROM_DEV;
+         p_hdr->cmdp = (unsigned char*)&cdb;
+         p_hdr->cmd_len = sizeof(cdb);
+         int status = SCSIIssueCommand(p_hdr, "ReadFile");
+         if (status != 0) {
+            fprintf(stderr, "SCSIIssueCommand failed with status %d\n", status);
+            goto out;
+         }
+         if (offset + bufferSize > srcFileSize) {
+            bytesRead = srcFileSize - offset;
+         } else {
+            bytesRead = bufferSize;
+         }
+      } else {
+         readReq.set_size(bufferSize);
+         readReq.set_offset(offset);
+         bs.Read(&controller, &readReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("Read")) != true) {
+            goto out;
+         }
 
-      buffer = resp.buffer();
-      bytesRead = buffer.size();
+         buffer = resp.buffer();
+         bufPtr = (void *)buffer.c_str();
+         bytesRead = buffer.size();
+      }
       if (bytesRead == 0) {
          break;
       }
       offset += bytesRead;
-      if (write(fd, buffer.c_str(), bytesRead) != bytesRead) {
+      if (write(fd, bufPtr, bytesRead) != bytesRead) {
          char buf[100];
          fprintf(stderr, "CopyOut: write failed: %s",
                  strerror_r(errno, buf, sizeof(buf)));
          goto out;
+      }
+      if (fastIO && offset == srcFileSize) {
+         break;
       }
    }
 
@@ -286,11 +329,13 @@ out:
    if (fd < 0) {
       close(fd);
    }
-   free(buf);
+   if (fastIO && bufPtr != NULL) {
+      free(bufPtr);
+   }
 }
 
 
-   static void
+static void
 List(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
    trpc::SocketRpcController controller;
@@ -535,6 +580,20 @@ BlockSize(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    }
 }
 
+static void
+FastIO(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   if (args.size() == 1) {
+      printf("%s\n", fastIO ? "TRUE" : "FALSE");
+   } else if (args[1] == "TRUE" || args[1] == "true") {
+      fastIO = true;
+   } else if (args[1] == "FALSE" || args[1] == "false") {
+      fastIO = false;
+   } else {
+      fprintf(stderr, "Expected true or false but got %s\n", args[1].c_str());
+   }
+}
+
 
 static void
 BufferSize(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
@@ -591,6 +650,7 @@ static Command commands[] = {
    { "createobj", CreateObject },
    { "bufsize", BufferSize },
    { "blocksize", BlockSize },
+   { "fastio", FastIO },
    { "lsobj", ListObjects },
    { "quit", Quit },
    { "exit", Quit },
@@ -640,6 +700,7 @@ extern int optreset;
 
 static int port;
 static char *hostName = "localhost";
+static char *devName = "/dev/sdb";
 
 static void
 Usage(char *appName) 
@@ -655,6 +716,7 @@ int parse_options(int argc, char**argv)
    static struct option long_options[] = {
       {"fshost", 1, 0, 'h' },
       {"fsport", 1, 0, 'p' },
+      { "dev", 1, 0, 'd' },
       {"help",no_argument,0,'H'},      
    };
 
@@ -671,6 +733,9 @@ int parse_options(int argc, char**argv)
          case 'p':
             port = strtol(optarg, NULL, 0);
             break;
+         case 'd':
+            devName = optarg;
+            break;
          case 'H':
             Usage(argv[0]);
             exit(1);
@@ -686,6 +751,8 @@ int main(int argc, char **argv) {
    int s;
 
    int argindex = parse_options(argc,argv);
+
+   p_hdr = SCSIInit(devName);
 
    printf("Connecting to %s:%d\n", hostName, port); fflush(stdout);
 
