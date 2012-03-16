@@ -71,7 +71,7 @@ class BdfsServer {
       Status GetFileBlockLocations(const std::string& path, int64_t start, int64_t len,
             std::vector<BlockLocation>& locations);
       Status GetObjectList(std::vector<ObjectInfo>& objectList);
-      void Run(BdfsDB *db, int scsiDev);
+      void Run(BdfsDB *db, const char *devName);
    private:
       static const int newFileBlockSize;
 

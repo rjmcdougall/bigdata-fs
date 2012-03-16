@@ -347,34 +347,18 @@ Usage()
 }
 
 int main(int argc, char **argv) {
-   int devFd = -1;
-
-#ifdef NON_ESX_TEST
    if (argc < 2) {
       Usage();
    }
-   StubInit();
    int cmdArgc = argc - 1;
    char **cmdArgv = argv + 1; 
-#else
-   if (argc < 3) {
-      Usage();
-   }
-   devFd = open(argv[1], O_RDWR);
-   if (devFd < 0) {
-      perror(argv[1]);
-      exit(1);    
-   }
-   int cmdArgc = argc - 2;
-   char **cmdArgv = argv + 2;   
-#endif
 
    BdfsDB *bdfsDB = BdfsDB::GetInstance();
    bdfsDB->Connect("localhost", 9160);
 
    BdfsServer *bdfsServer = new BdfsServer();
 
-   bdfsServer->Run(bdfsDB, devFd);
+   bdfsServer->Run(bdfsDB, "/dev/sdb");
 
    if (strcmp(cmdArgv[0], "cpout") == 0) {
       CopyOut(bdfsServer, cmdArgc, cmdArgv);

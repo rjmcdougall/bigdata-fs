@@ -45,6 +45,10 @@ typedef enum BdfsSCSICmd {
    SCSI_CMD_BDFS_GET_OBJECT_LIST,         // 0xdb
    SCSI_CMD_BDFS_STAT_OBJECT,             // 0xdc
    SCSI_CMD_BDFS_RAW_READ,                // 0xdd
+   SCSI_CMD_BDFS_REGISTER_SERVER,         // 0xde
+   SCSI_CMD_BDFS_READ_FILE,               // 0xdf
+   SCSI_CMD_BDFS_WAIT_FOR_MSG,            // 0xe0
+   SCSI_CMD_BDFS_PUSH_REPLY,              // 0xe1
 } BdfsSCSICmd;
 
 typedef enum BdfsStatus {
@@ -85,12 +89,26 @@ typedef struct BdfsGetBlockListResult {
    BdfsBlockInfo        info[0];
 } BdfsGetBlockListResult;
 
-typedef 
-struct BdfsOpenCreateObjectArgs {
+typedef struct BdfsOpenCreateObjectArgs {
    BdfsObjectId oid;
    uint32       nameLen;
    char         name[0];
 } BdfsOpenCreateObjectArgs;
+
+typedef struct BdfsMsgInfo {
+   uint64 msgId;
+   uint64 fileId;
+   uint64 offset;
+   uint64 length;
+   Bool   isRead;
+} BdfsMsgInfo;
+
+typedef struct BdfsMsgReply {
+   uint64 msgId;
+   uint64 oid;
+   uint64 offset;
+   uint64 length;
+} BdfsMsgReply;
 
 /* 
  * The vendor specific SCSI CDBs that the host and the guest used to communicate
@@ -206,6 +224,36 @@ struct BdfsStatObjectCDB {
 }
 #include "vmware_pack_end.h"
 BdfsStatObjectCDB;
+
+typedef 
+#include "vmware_pack_begin.h"
+struct BdfsReadFileCDB {
+   uint8 command;
+   uint8 _pad;
+   uint64 fid;
+   uint32 vsn;
+}
+#include "vmware_pack_end.h"
+BdfsReadFileCDB;
+
+typedef 
+#include "vmware_pack_begin.h"
+struct BdfsWaitForMsgCDB {
+   uint8 command;
+   uint8 _pad;
+}
+#include "vmware_pack_end.h"
+BdfsWaitForMsgCDB;
+
+typedef 
+#include "vmware_pack_begin.h"
+struct BdfsPushReplyCDB {
+   uint8 command;
+   uint8 _pad;
+   uint64 msgID;
+}
+#include "vmware_pack_end.h"
+BdfsPushReplyCDB;
 
 MY_ASSERTS(BDFS_SIZE_ASSERTS,
    ASSERT_ON_COMPILE(sizeof(BdfsOpenObjectCDB) <= SCSI_MAX_CMD_LEN);
