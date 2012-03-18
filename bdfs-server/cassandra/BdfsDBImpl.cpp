@@ -208,9 +208,6 @@ void BdfsDBImpl::AddDirectory(const string& dirName)
 
 void BdfsDBImpl::GetFile(const string& fileName, BdfsDBImpl::FileDescriptor& desc)
 {
-   int rowsReturned = 0;
-   bool lastRecord = false;
-
    try {
       string columnFamily = "Directory";
       ColumnParent columnParent;
@@ -218,53 +215,40 @@ void BdfsDBImpl::GetFile(const string& fileName, BdfsDBImpl::FileDescriptor& des
 
       SlicePredicate predicate;
       SliceRange range;
-      vector<ColumnOrSuperColumn> columnsByKey;
       range.start = "";
-      range.count = 100;
-      while (lastRecord == false) {
-         range.finish = "";
-         predicate.__set_slice_range(range);
-         client->get_slice(columnsByKey, fileName, columnParent, predicate, 
-                           ConsistencyLevel::ALL);
+      range.finish = "";
+      predicate.__set_slice_range(range);
+      vector<ColumnOrSuperColumn> columnsByKey;
+      client->get_slice(columnsByKey, fileName, columnParent, predicate, 
+                        ConsistencyLevel::ALL);
 
-         desc.isDirectory = false;
+      desc.isDirectory = false;
 
-         rowsReturned = columnsByKey.size();
-         if (rowsReturned == 0) {
-            throw Exception("Not found");
-         }
-         if (rowsReturned < range.count) {
-            lastRecord = true;
-         }
+      if (columnsByKey.size() == 0) {
+         throw Exception("Not found");
+      }
 
-         for (int i = 0; i < rowsReturned; i++) {
-            Column col = columnsByKey[i].column;
-            string name = col.name;
-            // Skip first entry if reading a continuing slice
-            if (range.start == name) {
-               continue;
-            }
-            range.start = col.name;
-            string value = col.value;
-            if (name.compare("isDir") == 0) {
-               desc.isDirectory = true;
-               lastRecord = true;
-               break;
-            } else if (name.compare("size") == 0) {
-               desc.size = *((int64_t *)value.c_str());
-            } else if (name.compare("blockSize") == 0) {
-               desc.blockSize = *((int64_t *)value.c_str());
-            } else if (name.compare(0, 3, "bn_") == 0) {
-               desc.blockIds.push_back(BlockId(*((int64_t *)value.c_str()),
-                        *((int64_t *)(value.c_str() + 8))));
-            } else if (name.compare(0, 5, "data_") == 0) {
-               ByteArray *bytes = 
-                  new ByteArray(new unsigned char[value.length()], value.length());
-               desc.blocks.push_back(bytes);
-               memcpy(bytes->bytes, value.c_str(), value.length());
-            } else {
-               fprintf(stderr, "Unexpected column name %s", name.c_str());
-            }
+      for (int i = 0; i < columnsByKey.size(); i++) {
+         Column col = columnsByKey[i].column;
+         string name = col.name;
+         string value = col.value;
+         if (name.compare("isDir") == 0) {
+            desc.isDirectory = true;
+            break;
+         } else if (name.compare("size") == 0) {
+            desc.size = *((int64_t *)value.c_str());
+         } else if (name.compare("blockSize") == 0) {
+            desc.blockSize = *((int64_t *)value.c_str());
+         } else if (name.compare(0, 3, "bn_") == 0) {
+            desc.blockIds.push_back(BlockId(*((int64_t *)value.c_str()),
+                                            *((int64_t *)(value.c_str() + 8))));
+         } else if (name.compare(0, 5, "data_") == 0) {
+            ByteArray *bytes = 
+               new ByteArray(new unsigned char[value.length()], value.length());
+            desc.blocks.push_back(bytes);
+            memcpy(bytes->bytes, value.c_str(), value.length());
+         } else {
+            fprintf(stderr, "Unexpected column name %s", name.c_str());
          }
       }
    } catch (exception& ex) {
@@ -374,10 +358,11 @@ void BdfsDBImpl::GetObjectList(vector<BdfsDBImpl::ObjectListEntry *>& objList)
       for (int i = 0; i < keySlices.size(); i++) {
          for (int j = 0; j < keySlices[i].columns.size(); j++) {
             Column& col = keySlices[i].columns[j].column;
-            objList.push_back(new ObjectListEntry(keySlices[i].key,
-                              *((int64_t *)col.value.c_str())));
+            objList.push_back(
+               new ObjectListEntry(keySlices[i].key, *((int64_t *)col.value.c_str()))
+            );
          }
-      }
+       }
    } catch (exception& ex) {
       throw ex;
    }
