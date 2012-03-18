@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
+#include <sys/time.h>
 
 #include "Bdfs_service.h"
 
@@ -92,6 +93,10 @@ void BdfsServiceImpl::Read(::google::protobuf::RpcController* controller,
    BdfsServer::Status status = BdfsServer::SUCCESS;
    BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
 
+   // struct timeval time;
+   // gettimeofday(&time, NULL);
+   // printf("timestamp start = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
+
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, request->size()) < 0) {
       char buf[100];
@@ -114,6 +119,9 @@ out:
 
    if (done)
       done->Run();
+
+   // gettimeofday(&time, NULL);
+   // printf("timestamp end = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
 }
 
 void BdfsServiceImpl::Write(::google::protobuf::RpcController* controller,
