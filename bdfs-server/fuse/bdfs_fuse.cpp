@@ -32,22 +32,39 @@
 using namespace std;
 using namespace BdfsProto;
 
+static int bufferSize = 65536;
+
 BdfsProto::BdfsService_Stub *bs;
 
-static bool checkReply(trpc::SocketRpcController& controller, BdfsProto::BdfsResponse& resp, string name)
+static int checkReply(trpc::SocketRpcController& controller, BdfsProto::BdfsResponse& resp, string name)
 {        
    BdfsProto::ReturnStatus status;
    if(controller.Failed()) {
       printf("%s failed\n", name.c_str());
-      return false;
+      return -ENXIO;
    }         
 
    status = resp.status(); 
    if (status.code() != ReturnStatus::SUCCESS) {
       fprintf(stderr, "%s failed\n", name.c_str());
-      return false;
+      switch (status.code()) {
+         case ReturnStatus::NOT_FOUND:
+            return -ENOENT;
+            break;
+         case ReturnStatus::PERMISSION_DENIED:
+            return -EPERM;
+            break;
+         case ReturnStatus::INVALID_HANDLE:
+            return -EBADF;
+            break;
+         case ReturnStatus::INVALID_ARGUMENT:
+            return -EINVAL;
+            break;
+         default:
+            return -ENXIO;
+      }
    }
-   return true;
+   return 0;
 }   
 
 static int bdfs_getattr(const char *path, struct stat *stbuf)
@@ -57,7 +74,7 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
    BdfsProto::GetFileStatusRequest req;
    BdfsProto::BdfsResponse resp;
 
-   printf("getattr(%s): %d\n", path, stbuf->st_ino);
+   printf("getattr(%s): %d\n", path, (int)stbuf->st_ino);
 
    memset(stbuf, 0, sizeof(struct stat));
    if(strcmp(path, "/") == 0) {
@@ -66,7 +83,7 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
    } else {
       req.set_name(path);
       bs->GetFileStatus(&controller, &req, &resp, NULL);
-      if (checkReply(controller, resp, std::string("GetFileStatus")) != true) {
+      if (checkReply(controller, resp, std::string("GetFileStatus"))) {
          goto out;
       }
       if (resp.statuses_size() != 1) {
@@ -75,21 +92,13 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
       const BdfsProto::FileStatus fileStatus = resp.statuses(0);
       if (fileStatus.isdirectory()) {
          stbuf->st_mode |= S_IFDIR;
+         stbuf->st_mode |= 0777;
       } else {
          stbuf->st_mode |= S_IFREG;
+         stbuf->st_mode |= 0666;
       }
       stbuf->st_size = fileStatus.size();
    }
-
-
-   /*
-      string name = path;
-      req.set_name(name);
-      bs->ListStatus(&controller, &req, &resp, NULL);
-      if (checkReply(controller, resp, std::string("ListStatus")) != true) {
-      goto out;
-      }
-      */
 
 out:
 
@@ -105,8 +114,6 @@ static int bdfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
    BdfsProto::BdfsResponse resp;
    struct stat st;
 
-   printf("readdir(%s)\n", path);
-
    string dir = path;
 
    if(strcmp(path, "/") == 0) {
@@ -116,22 +123,18 @@ static int bdfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
 
    req.set_name(dir);
    bs->ListStatus(&controller, &req, &resp, NULL);
-   if (checkReply(controller, resp, std::string("ListStatus")) != true) {
+   if (checkReply(controller, resp, std::string("ListStatus"))) {
       goto out;
    }
 
    for (int i = 0; i < resp.statuses_size(); i++) {
       const BdfsProto::FileStatus fileStatus = resp.statuses(i);
       if (fileStatus.isdirectory()) {
-         printf("%-20s DIR\n", fileStatus.name().c_str());
          st.st_mode = S_IFDIR | 0777;
          st.st_nlink = 2;
          st.st_ino = 3;
          filler(buf, fileStatus.name().c_str(), &st, 0);
       } else {
-         printf("%-20s %lld %lld\n",
-               fileStatus.name().c_str(), fileStatus.size(),
-               fileStatus.blocksize());
          st.st_mode = S_IFREG | 0666;
          st.st_nlink = 1;
          st.st_ino = 4;
@@ -146,38 +149,63 @@ out:
 
 static int bdfs_open(const char *path, struct fuse_file_info *fi)
 {
-   /*
-      if(strcmp(path, bdfs_path) != 0)
-      return -ENOENT;
+   trpc::SocketRpcController controller;
+   BdfsProto::OpenRequest openReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReturnStatus status;
+   int rtn;
 
-      if((fi->flags & 3) != O_RDONLY)
-      return -EACCES;
-      */
+   openReq.set_name(path);
+   bs->Open(&controller, &openReq, &resp, NULL);
+   if (rtn = checkReply(controller, resp, std::string("Open"))) {
+      return rtn;
+   }
+   fi->fh = resp.filehandle();
+
    return 0;
 }
 
 static int bdfs_read(const char *path, char *buf, size_t size, off_t offset,
       struct fuse_file_info *fi)
 {
-   /*
-      size_t len;
-      (void) fi;
-      if(strcmp(path, bdfs_path) != 0)
-      return -ENOENT;
+   trpc::SocketRpcController controller;
+   BdfsProto::ReadRequest readReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReturnStatus status;
+   string buffer;
+   int rtn;
+   size_t bytesRemaining = size;
+   size_t bytesReadNow;
+   size_t bytesRead = 0;
+   size_t trimSize;
 
-      len = strlen(bdfs_str);
-      if (offset < len) {
-      if (offset + size > len)
-      size = len - offset;
-      memcpy(buf, bdfs_str + offset, size);
-      } else
-      size = 0;
+   while (bytesRemaining) {
+      trimSize = bytesRemaining;
+      if (trimSize > bufferSize) {
+         trimSize = bufferSize;
+      }
 
-      memset(buf, 0, size);
+      readReq.set_filehandle(fi->fh);
+      readReq.set_size(trimSize);
+      readReq.set_offset(offset);
+      bs->Read(&controller, &readReq, &resp, NULL);
+      if (rtn = checkReply(controller, resp, std::string("Read"))) {
+         return rtn;
+      }
+      buffer = resp.buffer();
+      bytesReadNow = buffer.size();
+      memcpy(buf, buffer.c_str(), buffer.size());
 
-      return size;
-      */
-   return 0;
+      if (bytesReadNow < bufferSize) {
+         bytesRemaining = 0;
+      }
+
+      bytesRead += bytesReadNow;
+      offset += bytesReadNow;
+      bytesRemaining -= bytesReadNow;
+   }
+
+   return bytesRead;
 }
 
 class ClientThread
@@ -254,7 +282,7 @@ int main(int argc, char *argv[])
 {
    struct sockaddr_in sa;
    int s;
-   char *fuse_arg[3];
+   char *fuse_arg[5];
 
    bdfs_oper.getattr	= bdfs_getattr;
    bdfs_oper.readdir	= bdfs_readdir;
@@ -304,7 +332,8 @@ int main(int argc, char *argv[])
    fuse_arg[0] = argv[0];
    fuse_arg[1] = argv[argindex];
    fuse_arg[2] = "-d";
-   return fuse_main(3, fuse_arg, &bdfs_oper, NULL);
+   fuse_arg[3] = "-s";
+   return fuse_main(4, fuse_arg, &bdfs_oper, NULL);
 
    shutdown(s,SHUT_RDWR);
    close(s);

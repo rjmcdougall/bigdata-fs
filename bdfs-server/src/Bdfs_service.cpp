@@ -132,9 +132,9 @@ void BdfsServiceImpl::Read(::google::protobuf::RpcController* controller,
    BdfsServer::Status status = BdfsServer::SUCCESS;
    BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
 
-   // struct timeval time;
-   // gettimeofday(&time, NULL);
-   // printf("timestamp start = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
+   //struct timeval time;
+   //gettimeofday(&time, NULL);
+   //printf("timestamp start = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
 
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, request->size()) < 0) {
@@ -159,8 +159,8 @@ out:
    if (done)
       done->Run();
 
-   // gettimeofday(&time, NULL);
-   // printf("timestamp end = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
+   //gettimeofday(&time, NULL);
+   //printf("timestamp end = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
 }
 
 void BdfsServiceImpl::Write(::google::protobuf::RpcController* controller,
@@ -180,7 +180,6 @@ void BdfsServiceImpl::Write(::google::protobuf::RpcController* controller,
       fprintf(stderr, "Write of bdfs file failed with %d\n", status);
       goto out;
    }
-   printf("write: %lld bytes, offset %lld\n", request->size(), request->offset());
 
 out:
    returnstatus->set_code(convert_status(status));
@@ -206,7 +205,6 @@ void BdfsServiceImpl::Flush(::google::protobuf::RpcController* controller,
       fprintf(stderr, "Flush of bdfs file failed with %d\n", status);
       goto out;
    }
-   printf("Flush file %d\n", status);
 
 out:
    returnstatus->set_code(convert_status(status));
