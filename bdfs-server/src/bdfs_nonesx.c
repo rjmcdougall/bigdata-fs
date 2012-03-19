@@ -14,7 +14,7 @@
 #include <bdfs_filter3_defs.h>
 #include "bdfs_object.h"
 
-extern struct sg_io_hdr *p_hdr;
+#include "bdfs_scsi.h"
 
 typedef union BdfsCdbUnion {
    uint8 cmd;
@@ -28,8 +28,19 @@ typedef union BdfsCdbUnion {
    BdfsGetObjectListCDB    getObjectList;
 } BdfsCdbUnion;
 
+struct sg_io_hdr *
+SCSIInit(const char *devName)
+{
+   struct sg_io_hdr * p_scsi_hdr = (struct sg_io_hdr *)malloc(sizeof(struct sg_io_hdr));
+   memset(p_scsi_hdr, 0, sizeof(struct sg_io_hdr));
+
+   StubInit();
+
+   return p_scsi_hdr;
+}
+
 int
-IssueCommand(char *tag)
+SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
 {
    VMK_ReturnStatus status;
    BdfsObject *obj;

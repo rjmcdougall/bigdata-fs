@@ -66,12 +66,13 @@ class BdfsServer {
       Status Mkdir(const std::string& path, FsPermission permission);
       Status ListStatus(const std::string& path, ListStatusResult& statusList);
       Status GetFileStatus(FileHandle handle, FileStatus& fileStatus);
+      Status GetFileStatus(const std::string& path, FileStatus& fileStatus);
       Status Rename(const std::string& srcPath, const std::string& dstPath);
       Status DeleteFile(const std::string& path);
       Status GetFileBlockLocations(const std::string& path, int64_t start, int64_t len,
             std::vector<BlockLocation>& locations);
       Status GetObjectList(std::vector<ObjectInfo>& objectList);
-      void Run(BdfsDB *db, int scsiDev);
+      void Run(BdfsDB *db, const char *devName);
    private:
       static const int newFileBlockSize;
 

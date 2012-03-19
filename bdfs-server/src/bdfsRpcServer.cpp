@@ -17,7 +17,7 @@ static int64_t blockSize = 65536;
 using namespace std;
 
 extern "C" {
-   void StubInit();
+   void DevInit(const char *devName);
 }
 
 
@@ -129,18 +129,6 @@ int main(int argc, char**argv)
       }
    }
 
-   int devFd = -1;
-
-#ifdef NON_ESX_TEST
-   StubInit();
-#else
-   devFd = open(devName, O_RDWR);
-   if (devFd < 0) {
-      perror(devName);
-      exit(1);
-   }
-#endif
-
    printf("Connecting to DB at %s:%d\n", hostName, port); fflush(stdout);
 
    BdfsDB *bdfsDB = BdfsDB::GetInstance();
@@ -148,7 +136,7 @@ int main(int argc, char**argv)
 
    bdfsServer = new BdfsServer();
 
-   bdfsServer->Run(bdfsDB, devFd);
+   bdfsServer->Run(bdfsDB, devName);
 
    // establish listening socket & listen
    if(setup_listen()) {

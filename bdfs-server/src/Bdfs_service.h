@@ -19,6 +19,11 @@ namespace BdfsProto {
                ::BdfsProto::BdfsResponse* response,
                ::google::protobuf::Closure* done);
 
+         virtual void GetFileStatus(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::GetFileStatusRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
          virtual void Open(::google::protobuf::RpcController* controller,
                const ::BdfsProto::OpenRequest* request,
                ::BdfsProto::BdfsResponse* response,

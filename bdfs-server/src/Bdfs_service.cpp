@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
+#include <sys/time.h>
 
 #include "Bdfs_service.h"
 
@@ -26,7 +27,8 @@ void BdfsServiceImpl::ListStatus(::google::protobuf::RpcController* controller,
 
    if(request->has_name()) {
       name = request->name();
-      printf("name is %s\n", name.c_str());
+   } else {
+      return;
    }
 
    BdfsServer::Status status = bdfsServer->ListStatus(name, statusList);
@@ -40,20 +42,58 @@ void BdfsServiceImpl::ListStatus(::google::protobuf::RpcController* controller,
    for (int i = 0; i < statusList.list.size(); i++) {
       fileStatus = response->add_statuses();
       if (statusList.list[i]->isDirectory) {
-         printf("%-20s DIR\n", statusList.list[i]->name.c_str());
          fileStatus->set_name(statusList.list[i]->name.c_str());
          fileStatus->set_size(0);
          fileStatus->set_blocksize(0);
          fileStatus->set_isdirectory(true);
       } else {
-         printf("%-20s %lld %lld\n",
-               statusList.list[i]->name.c_str(), statusList.list[i]->size, 
-               statusList.list[i]->blockSize);
          fileStatus->set_name(statusList.list[i]->name.c_str());
          fileStatus->set_size(statusList.list[i]->size);
          fileStatus->set_blocksize(statusList.list[i]->blockSize);
          fileStatus->set_isdirectory(false);
       }
+   }
+
+   if(done)
+      done->Run();
+}
+
+void BdfsServiceImpl::GetFileStatus(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::GetFileStatusRequest *request,
+      ::BdfsProto::BdfsResponse *response,
+      ::google::protobuf::Closure* done)
+{
+   string name;
+   BdfsServer::FileHandle handle;
+   ::BdfsProto::FileStatus *fileStatus;
+   BdfsServer::FileStatus fs;
+
+   if(request->has_name()) {
+      name = request->name();
+   } else {
+      return;
+   }
+
+   BdfsServer::Status status = bdfsServer->GetFileStatus(name, fs);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "GetFileStatus:failed with %d\n", status);
+      response->set_nstatus(0);
+      return;
+   }
+
+   response->set_nstatus(1);
+
+   fileStatus = response->add_statuses();
+   if (fs.isDirectory) {
+      fileStatus->set_name(fs.name.c_str());
+      fileStatus->set_size(0);
+      fileStatus->set_blocksize(0);
+      fileStatus->set_isdirectory(true);
+   } else {
+      fileStatus->set_name(fs.name.c_str());
+      fileStatus->set_size(fs.size);
+      fileStatus->set_blocksize(fs.blockSize);
+      fileStatus->set_isdirectory(false);
    }
 
    if(done)
@@ -92,6 +132,10 @@ void BdfsServiceImpl::Read(::google::protobuf::RpcController* controller,
    BdfsServer::Status status = BdfsServer::SUCCESS;
    BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
 
+   //struct timeval time;
+   //gettimeofday(&time, NULL);
+   //printf("timestamp start = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
+
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, request->size()) < 0) {
       char buf[100];
@@ -114,6 +158,9 @@ out:
 
    if (done)
       done->Run();
+
+   //gettimeofday(&time, NULL);
+   //printf("timestamp end = %lld\n", time.tv_sec * 1000000000 + time.tv_usec);
 }
 
 void BdfsServiceImpl::Write(::google::protobuf::RpcController* controller,
@@ -133,7 +180,6 @@ void BdfsServiceImpl::Write(::google::protobuf::RpcController* controller,
       fprintf(stderr, "Write of bdfs file failed with %d\n", status);
       goto out;
    }
-   printf("write: %lld bytes, offset %lld\n", request->size(), request->offset());
 
 out:
    returnstatus->set_code(convert_status(status));
@@ -159,7 +205,6 @@ void BdfsServiceImpl::Flush(::google::protobuf::RpcController* controller,
       fprintf(stderr, "Flush of bdfs file failed with %d\n", status);
       goto out;
    }
-   printf("Flush file %d\n", status);
 
 out:
    returnstatus->set_code(convert_status(status));

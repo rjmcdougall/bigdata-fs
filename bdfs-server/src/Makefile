@@ -1,56 +1,23 @@
 INCLUDES=-I . -I ../bora/public -I ../include -I ../trpc
 
+NON_ESX_OBJ=bitmap.o bdfs_object.o stubs.o bdfs_nonesx.o
+ESX_OBJ=bdfs_esx.o
+
 BDFSDB=../cassandra/bdfsdb
 
-all : dumpobj dumpobj-raw bdfs_server_test bdfs_cli bdfs_server bdfs_client
+TARGETS= dumpobj dumpobj-raw bdfs_server_test bdfs_cli bdfs_server bdfs_client \
+	bdfs_cli_esx bdfs_server_esx bdfs_client_esx
+
+all : $(TARGETS)
 
 clean :
-	/bin/rm -f *.o dumpobj dumpobj-raw bdfs_server_test bdfs_cli bdfs_client bdfs_server proto/*.cc proto/*.h
+	/bin/rm -f *.o $(TARGETS) proto/*.cc proto/*.h
 
-bdfs_object.o : bdfs_object.c
-	cc -c -g $(INCLUDES) bdfs_object.c
+.c.o:
+	cc -c -g $(INCLUDES) $<
 
-bitmap.o : bitmap.c
-	cc -c -g $(INCLUDES) bitmap.c
-
-dumpobj.o : dumpobj.c
-	cc -c -g $(INCLUDES) dumpobj.c
-
-stubs.o : stubs.c
-	cc -c -g $(INCLUDES) stubs.c
-
-stubs2.o : stubs2.c
-	cc -c -g $(INCLUDES) stubs2.c
-
-bdfs_nonesx.o : bdfs_nonesx.c
-	cc -c -g -DNON_ESX_TEST $(INCLUDES) bdfs_nonesx.c
-
-dumpobj : bdfs_object.o bitmap.o dumpobj.o stubs.o
-	cc -o dumpobj bdfs_object.o bitmap.o dumpobj.o stubs.o
-
-dumpobj-raw : bdfs_object.o bitmap.o dumpobj.o stubs2.o
-	cc -o dumpobj-raw bdfs_object.o bitmap.o dumpobj.o stubs2.o
-
-bdfsServer.o : bdfsServer.cpp
-	g++ -c -g -DNON_ESX_TEST $(INCLUDES) bdfsServer.cpp
-
-bdfsServerTest.o : bdfsServerTest.cpp
-	g++ -c -g -DNON_ESX_TEST $(INCLUDES) bdfsServerTest.cpp
-
-bdfs_server_test : bdfsServerTest.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o $(BDFSDB)
-	g++ -g -DNON_ESX_TEST -o bdfs_server_test -I /work/esx50/bora/public bdfsServerTest.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o $(BDFSDB)
-
-bdfsServerCLI.o : bdfsServerCLI.cpp
-	g++ -c -g -DNON_ESX_TEST $(INCLUDES) bdfsServerCLI.cpp
-
-bdfs_cli : bdfsServerCLI.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o $(BDFSDB)
-	g++ -g -DNON_ESX_TEST -o bdfs_cli -I /work/esx50/bora/public bdfsServerCLI.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o $(BDFSDB)
-
-bdfsRpcServer.o : bdfsRpcServer.cpp
-	g++ -c -g -DNON_ESX_TEST $(INCLUDES) bdfsRpcServer.cpp
-
-Bdfs_service.o : Bdfs_service.cpp
-	g++ -c -g -DNON_ESX_TEST $(INCLUDES) Bdfs_service.cpp
+.cpp.o:
+	g++ -c -g $(INCLUDES) $<
 
 Bdfs.pb.o : proto/Bdfs.pb.cc
 	g++ -c -g $(INCLUDES) proto/Bdfs.pb.cc
@@ -59,13 +26,36 @@ proto/Bdfs.pb.cc proto/Bdfs.pb.h: proto/Bdfs.proto
 	@echo + generating protocol buffers
 	protoc --cpp_out=. $^
 
-bdfs_server : Bdfs.pb.o bdfsRpcServer.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o Bdfs_service.o $(BDFSDB)
-	g++ -g -DNON_ESX_TEST -o bdfs_server -I /work/esx50/bora/public bdfsRpcServer.o Bdfs_service.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o Bdfs.pb.o $(BDFSDB) -lprotobuf -L ../trpc -ltrpc
+dumpobj : dumpobj.o $(NON_ESX_OBJ)
+	cc -o dumpobj dumpobj.o $(NON_ESX_OBJ)
 
-bdfsClient.o : bdfsClient.cpp
-	g++ -c -g -DNON_ESX_TEST $(INCLUDES) bdfsClient.cpp
+dumpobj-raw : bdfs_object.o bitmap.o dumpobj.o stubs2.o
+	cc -o dumpobj-raw bdfs_object.o bitmap.o dumpobj.o stubs2.o
 
-bdfs_client : bdfsClient.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o Bdfs.pb.o $(BDFSDB)
-	g++ -g -DNON_ESX_TEST -o bdfs_client -I /work/esx50/bora/public bdfsClient.o bdfsServer.o bdfs_nonesx.o stubs.o bdfs_object.o bitmap.o Bdfs.pb.o $(BDFSDB) -l protobuf -L ../trpc -ltrpc
+bdfs_server_test : bdfsServerTest.o bdfsServer.o $(NON_ESX_OBJ) $(BDFSDB)
+	g++ -g -o bdfs_server_test -I /work/esx50/bora/public bdfsServerTest.o bdfsServer.o \
+	$(NON_ESX_OBJ) $(BDFSDB)
 
+BDFS_CLI_OBJ=bdfsServerCLI.o bdfsServer.o $(BDFSDB)
 
+bdfs_cli : $(BDFS_CLI_OBJ) $(NON_ESX_OBJ)
+	g++ -g -o bdfs_cli -I /work/esx50/bora/public $(BDFS_CLI_OBJ) $(NON_ESX_OBJ)
+
+bdfs_cli_esx : $(BDFS_CLI_OBJ) $(ESX_OBJ)
+	g++ -g -o bdfs_cli_esx -I /work/esx50/bora/public $(BDFS_CLI_OBJ) $(ESX_OBJ)
+
+BDFS_SERVER_OBJ=Bdfs.pb.o bdfsRpcServer.o bdfsServer.o Bdfs_service.o $(BDFSDB)
+
+bdfs_server : $(BDFS_SERVER_OBJ) $(NON_ESX_OBJ)
+	g++ -g -o bdfs_server $(BDFS_SERVER_OBJ) $(NON_ESX_OBJ) -lprotobuf -L ../trpc -ltrpc
+
+bdfs_server_esx : $(BDFS_SERVER_OBJ) $(ESX_OBJ)
+	g++ -g -o bdfs_server_esx $(BDFS_SERVER_OBJ) $(ESX_OBJ) -lprotobuf -L ../trpc -ltrpc
+
+BDFS_CLIENT_OBJ=bdfsClient.o Bdfs.pb.o $(BDFSDB)
+
+bdfs_client : $(BDFS_CLIENT_OBJ) $(NON_ESX_OBJ)
+	g++ -g -o bdfs_client $(BDFS_CLIENT_OBJ) $(NON_ESX_OBJ) -l protobuf -L ../trpc -ltrpc
+
+bdfs_client_esx : $(BDFS_CLIENT_OBJ) $(ESX_OBJ)
+	g++ -g -o bdfs_client_esx $(BDFS_CLIENT_OBJ) $(ESX_OBJ) -l protobuf -L ../trpc -ltrpc

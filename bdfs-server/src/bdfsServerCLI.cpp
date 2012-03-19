@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <getopt.h>
 
 #include "bdfsServer.h"
 
@@ -478,28 +479,58 @@ DoCmd(vector<string>& args)
    printf("Unrecognized command %s\n", args[0].c_str());
 }
 
-int main(int argc, char **argv) {
-   int devFd = -1;
+static struct option longOptions[] = {
+   { "dev", 1, 0, 'd' },
+   { "dbhost", 1, 0, 'h' },
+   { "dbport", 1, 0, 'p' },
+   { "help", 1, 0, 'H' },
+   { 0, 0, 0, 0 }
+};
 
-#ifdef NON_ESX_TEST
-   StubInit();
-#else
-   if (argc != 2) {
-      Usage();
+static void
+Usage(char *appName)
+{
+   fprintf(stderr, "%s [--dev -d devname] [--dbhost -h dbhostname] [--dbport -p dbportname] --help\n", appName);
+}
+
+int main(int argc, char **argv) {
+   char *hostName = "localhost";
+   int port = 9160;
+   char *devName = "/dev/sdb";
+
+   int optionIndex;
+   while (1) {
+      int opt = getopt_long(argc, argv, "d:h:p:", longOptions, &optionIndex);
+      if (opt == -1) {
+         break;
+      }
+      switch (opt) {
+      case 'd':
+	 devName = optarg;
+	 break;
+      case 'h':
+         hostName = optarg;
+	 break;
+      case 'p':
+         port = strtol(optarg, NULL, 0);
+	 break;
+      case 'H':
+         Usage(argv[0]);
+	 exit(0);
+      default:
+         Usage(argv[0]);
+	 exit(1);
+      }
    }
-   devFd = open(argv[1], O_RDWR);
-   if (devFd < 0) {
-      perror(argv[1]);
-      exit(1);    
-   }
-#endif
+
+   printf("Connecting to DB at %s:%d\n", hostName, port); fflush(stdout);
 
    BdfsDB *bdfsDB = BdfsDB::GetInstance();
-   bdfsDB->Connect("192.168.191.1", 9160);
+   bdfsDB->Connect(hostName, port);
 
    bdfsServer = new BdfsServer();
 
-   bdfsServer->Run(bdfsDB, devFd);
+   bdfsServer->Run(bdfsDB, devName);
 
    printf("> ");
    char lineBuf[500];
