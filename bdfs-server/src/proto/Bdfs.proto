@@ -4,6 +4,7 @@ option cc_generic_services = true;
 service BdfsService
 {
    rpc ListStatus (ListStatusRequest) returns (BdfsResponse);
+   rpc GetFileStatus (GetFileStatusRequest) returns (BdfsResponse);
    rpc CreateFile (CreateFileRequest) returns (BdfsResponse);
    rpc Open (OpenRequest) returns (BdfsResponse);
    rpc Read (ReadRequest) returns (BdfsResponse);
@@ -17,6 +18,11 @@ service BdfsService
 }
 
 message ListStatusRequest
+{
+   required string name = 1;
+}
+
+message GetFileStatusRequest
 {
    required string name = 1;
 }

@@ -27,7 +27,8 @@ void BdfsServiceImpl::ListStatus(::google::protobuf::RpcController* controller,
 
    if(request->has_name()) {
       name = request->name();
-      printf("name is %s\n", name.c_str());
+   } else {
+      return;
    }
 
    BdfsServer::Status status = bdfsServer->ListStatus(name, statusList);
@@ -41,20 +42,58 @@ void BdfsServiceImpl::ListStatus(::google::protobuf::RpcController* controller,
    for (int i = 0; i < statusList.list.size(); i++) {
       fileStatus = response->add_statuses();
       if (statusList.list[i]->isDirectory) {
-         printf("%-20s DIR\n", statusList.list[i]->name.c_str());
          fileStatus->set_name(statusList.list[i]->name.c_str());
          fileStatus->set_size(0);
          fileStatus->set_blocksize(0);
          fileStatus->set_isdirectory(true);
       } else {
-         printf("%-20s %lld %lld\n",
-               statusList.list[i]->name.c_str(), statusList.list[i]->size, 
-               statusList.list[i]->blockSize);
          fileStatus->set_name(statusList.list[i]->name.c_str());
          fileStatus->set_size(statusList.list[i]->size);
          fileStatus->set_blocksize(statusList.list[i]->blockSize);
          fileStatus->set_isdirectory(false);
       }
+   }
+
+   if(done)
+      done->Run();
+}
+
+void BdfsServiceImpl::GetFileStatus(::google::protobuf::RpcController* controller,
+      const ::BdfsProto::GetFileStatusRequest *request,
+      ::BdfsProto::BdfsResponse *response,
+      ::google::protobuf::Closure* done)
+{
+   string name;
+   BdfsServer::FileHandle handle;
+   ::BdfsProto::FileStatus *fileStatus;
+   BdfsServer::FileStatus fs;
+
+   if(request->has_name()) {
+      name = request->name();
+   } else {
+      return;
+   }
+
+   BdfsServer::Status status = bdfsServer->GetFileStatus(name, fs);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "GetFileStatus:failed with %d\n", status);
+      response->set_nstatus(0);
+      return;
+   }
+
+   response->set_nstatus(1);
+
+   fileStatus = response->add_statuses();
+   if (fs.isDirectory) {
+      fileStatus->set_name(fs.name.c_str());
+      fileStatus->set_size(0);
+      fileStatus->set_blocksize(0);
+      fileStatus->set_isdirectory(true);
+   } else {
+      fileStatus->set_name(fs.name.c_str());
+      fileStatus->set_size(fs.size);
+      fileStatus->set_blocksize(fs.blockSize);
+      fileStatus->set_isdirectory(false);
    }
 
    if(done)

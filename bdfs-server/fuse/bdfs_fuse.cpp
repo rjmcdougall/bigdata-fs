@@ -54,7 +54,7 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
 {
    int res = 0;
    trpc::SocketRpcController controller;
-   BdfsProto::ListStatusRequest req;
+   BdfsProto::GetFileStatusRequest req;
    BdfsProto::BdfsResponse resp;
 
    printf("getattr(%s): %d\n", path, stbuf->st_ino);
@@ -63,16 +63,35 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
    if(strcmp(path, "/") == 0) {
       stbuf->st_mode = S_IFDIR | 0755;
       stbuf->st_nlink = 2;
+   } else {
+      req.set_name(path);
+      bs->GetFileStatus(&controller, &req, &resp, NULL);
+      if (checkReply(controller, resp, std::string("GetFileStatus")) != true) {
+         goto out;
+      }
+      if (resp.statuses_size() != 1) {
+         goto out;
+      }
+      const BdfsProto::FileStatus fileStatus = resp.statuses(0);
+      if (fileStatus.isdirectory()) {
+         stbuf->st_mode |= S_IFDIR;
+      } else {
+         stbuf->st_mode |= S_IFREG;
+      }
+      stbuf->st_size = fileStatus.size();
    }
 
-/*
-   string name = path;
-   req.set_name(name);
-   bs->ListStatus(&controller, &req, &resp, NULL);
-   if (checkReply(controller, resp, std::string("ListStatus")) != true) {
+
+   /*
+      string name = path;
+      req.set_name(name);
+      bs->ListStatus(&controller, &req, &resp, NULL);
+      if (checkReply(controller, resp, std::string("ListStatus")) != true) {
       goto out;
-   }
-*/
+      }
+      */
+
+out:
 
    return res;
 }
