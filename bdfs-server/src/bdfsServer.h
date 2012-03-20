@@ -10,6 +10,7 @@
 
 class BdfsServer {
    public:
+      static const int defaultPortNumber;
       struct ObjectInfo {
          BdfsObjectId   oid;
          BdfsObjectInfo info;
@@ -71,7 +72,8 @@ class BdfsServer {
       Status GetFileBlockLocations(const std::string& path, int64_t start, int64_t len,
             std::vector<BlockLocation>& locations);
       Status GetObjectList(std::vector<ObjectInfo>& objectList);
-      void Run(BdfsDB *db, const char *devName);
+      void Run(BdfsDB *db, const char *devName, bool fastIO);
+      void ProcessSCSIMsgs();
    private:
       static const int newFileBlockSize;
 
@@ -125,6 +127,7 @@ class BdfsServer {
             int64_t& bytesRead);
       void BuildObjectList();
       void AddObject(const std::string& name, BdfsObjectId oid);
+      void HandleMsg(BdfsMsgInfo& msgInfo);
 };
 
 #endif

@@ -53,11 +53,9 @@ SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
 
    int error = EIO;
    if (p_hdr->status == SDSTAT_CHECK) {
-      fprintf(stderr, "Check condition\n");
       SCSISenseData *sd = (SCSISenseData *)senseBuffer;
       switch (sd->key) {
       case SCSI_SENSE_KEY_ILLEGAL_REQUEST:
-         fprintf(stderr, "SCSI_SENSE_KEY_ILLEGAL_REQUEST\n");
          error = EINVAL;
          break;
       case SCSI_SENSE_KEY_DATA_PROTECT:
@@ -65,9 +63,7 @@ SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
          error = EACCES;
          break;
       case SCSI_SENSE_KEY_VENDOR_SPECIFIC: {
-         fprintf(stderr, "SCSI_SENSE_KEY_VENDOR_SPECIFIC\n");
          BdfsStatus *retStatus = (BdfsStatus *) sd->additional;
-         fprintf(stderr, "status 0x%x\n", *retStatus);
          switch (*retStatus) {
          case BDFS_NOT_FOUND:
             error = ENOENT;
@@ -90,6 +86,9 @@ SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
       }
    }
 
-   fprintf(stderr, "%s failed: %s\n", tag, strerror_r(error, buf, sizeof(buf)));
+   if (tag != NULL) {
+      fprintf(stderr, "%s failed: %d %s\n", tag, error, 
+              strerror_r(error, buf, sizeof(buf)));
+   }
    return error;
 }

@@ -358,7 +358,7 @@ int main(int argc, char **argv) {
 
    BdfsServer *bdfsServer = new BdfsServer();
 
-   bdfsServer->Run(bdfsDB, "/dev/sdb");
+   bdfsServer->Run(bdfsDB, "/dev/sdb", false);
 
    if (strcmp(cmdArgv[0], "cpout") == 0) {
       CopyOut(bdfsServer, cmdArgc, cmdArgv);

@@ -65,29 +65,32 @@ void serve()
    trpc::Connection * conn;
    BdfsProto::BdfsServiceImpl server;
 
-   socklen_t ca_sz = sizeof(struct sockaddr_in);
-   s_client = accept(s_listen,(struct sockaddr*)&ca,&ca_sz);
-   if(0 > s_client) {
-      perror("accept");
-      return;
+   while (true) {
+      socklen_t ca_sz = sizeof(struct sockaddr_in);
+      s_client = accept(s_listen,(struct sockaddr*)&ca,&ca_sz);
+      if(0 > s_client) {
+         perror("accept");
+         return;
+      }
+   
+      // shutdown(s_listen,SHUT_RDWR);
+      // close(s_listen);
+      // s_listen = -1;
+
+      conn = new trpc::Connection(s_client);
+      conn->setService(&server);
+      server.SetBdfsServer(bdfsServer);
+      conn->runEventLoop();
+
+      delete conn;
    }
-
-   shutdown(s_listen,SHUT_RDWR);
-   close(s_listen);
-   s_listen = -1;
-
-   conn = new trpc::Connection(s_client);
-   conn->setService(&server);
-   server.SetBdfsServer(bdfsServer);
-   conn->runEventLoop();
-
-   delete conn;
 }
 
 static struct option longOptions[] = {
    { "dev", 1, 0, 'd' },
    { "dbhost", 1, 0, 'h' },
    { "dbport", 1, 0, 'p' },
+   { "fastio", 1, 0, 'f' },
    { "help", 1, 0, 'H' },
    { 0, 0, 0, 0 }
 };
@@ -103,10 +106,11 @@ int main(int argc, char**argv)
    char *hostName = "localhost";
    int port = 9160;
    char *devName = "/dev/sdb";
+   bool fastIO = false;
 
    int optionIndex;
    while (1) {
-      int opt = getopt_long(argc, argv, "d:h:p:", longOptions, &optionIndex);
+      int opt = getopt_long(argc, argv, "d:h:p:fH", longOptions, &optionIndex);
       if (opt == -1) {
          break;
       }
@@ -123,6 +127,9 @@ int main(int argc, char**argv)
       case 'H':
          Usage(argv[0]);
 	 exit(0);
+      case 'f':
+         fastIO = true;
+         break;
       default:
          Usage(argv[0]);
 	 exit(1);
@@ -136,7 +143,7 @@ int main(int argc, char**argv)
 
    bdfsServer = new BdfsServer();
 
-   bdfsServer->Run(bdfsDB, devName);
+   bdfsServer->Run(bdfsDB, devName, fastIO);
 
    // establish listening socket & listen
    if(setup_listen()) {

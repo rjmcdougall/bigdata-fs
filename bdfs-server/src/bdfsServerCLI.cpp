@@ -530,7 +530,7 @@ int main(int argc, char **argv) {
 
    bdfsServer = new BdfsServer();
 
-   bdfsServer->Run(bdfsDB, devName);
+   bdfsServer->Run(bdfsDB, devName, false);
 
    printf("> ");
    char lineBuf[500];

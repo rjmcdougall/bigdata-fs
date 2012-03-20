@@ -31,7 +31,9 @@
 #include "bdfs_scsi.h"
 #include <bdfs_filter3_defs.h>
 
-static int bufferSize = 65536;
+#include "bdfsServer.h"
+
+static int64_t bufferSize = 65536;
 static int64_t blockSize = 65536;
 static bool fastIO;
 using namespace std;
@@ -76,7 +78,7 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
       char buf[100];
-      fprintf(stderr, "CopyOut: posix_memalign failed: %s",
+      fprintf(stderr, "Cat: posix_memalign failed: %s",
             strerror_r(errno, buf, sizeof(buf)));
       return;
    }
@@ -107,7 +109,7 @@ Cat(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       offset += bytesRead;
       if (write(1, buffer.c_str(), bytesRead) != bytesRead) {
          char buf[100];
-         fprintf(stderr, "CopyOut: write failed: %s",
+         fprintf(stderr, "Cat: write failed: %s",
                strerror_r(errno, buf, sizeof(buf)));
          goto out;
       }
@@ -188,7 +190,7 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 
       writeReq.set_size(len);
       writeReq.set_offset(offset);
-      writeReq.set_buffer((const char *)buf);
+      writeReq.set_buffer((const char *)buf, len);
       bs.Write(&controller, &writeReq, &resp, NULL);
       if (checkReply(controller, resp, std::string("Write")) != true) {
          goto out;
@@ -274,6 +276,7 @@ CopyOut(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       int64_t bytesRead;
 
       if (fastIO) {
+         printf("FastIO: handle %lld\n", handle);
          BdfsReadFileCDB cdb;
          cdb.command = SCSI_CMD_BDFS_READ_FILE;
          cdb.fid = handle;
@@ -494,6 +497,92 @@ out:
 }
 
 static void
+ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::OpenRequest openReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReadRequest readReq;
+   void *bufPtr = NULL;   
+
+
+   if (args.size() != 3) {
+      fprintf(stderr, "rdperf2 src-file count\n");
+      return;
+   }
+
+   const string& srcFile = args[1];
+   int count = strtol(args[2].c_str(), NULL, 0);
+
+   openReq.set_name(srcFile);
+   bs.Open(&controller, &openReq, &resp, NULL);
+   int64_t handle = resp.filehandle();
+   if (checkReply(controller, resp, std::string("Open")) != true) {
+      fprintf(stderr, "Open(%s) failed\n", srcFile.c_str());
+      return;
+   }
+
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   double startTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+   if (fastIO) {
+      if (posix_memalign(&bufPtr, PAGE_SIZE, bufferSize) < 0) {
+         char buf[100];
+         fprintf(stderr, "ReadPerf2: posix_memalign failed: %s",
+                 strerror_r(errno, buf, sizeof(buf)));
+         exit(1);
+      }
+   } else {
+      readReq.set_filehandle(handle);
+   }
+
+   int i;
+   for (i = 0; i < count; i++) {
+      if (fastIO) {
+         BdfsReadFileCDB cdb;
+         cdb.command = SCSI_CMD_BDFS_READ_FILE;
+         cdb.fid = handle;
+         cdb.vsn = 0;
+         p_hdr->dxferp = bufPtr;
+         p_hdr->dxfer_len = bufferSize;
+         p_hdr->dxfer_direction = SG_DXFER_FROM_DEV;
+         p_hdr->cmdp = (unsigned char*)&cdb;
+         p_hdr->cmd_len = sizeof(cdb);
+         int status = SCSIIssueCommand(p_hdr, "ReadFile");
+         if (status != 0) {
+            fprintf(stderr, "SCSIIssueCommand failed with status %d\n", status);
+            exit(1);
+         }
+      } else {
+         readReq.set_size(bufferSize);
+         readReq.set_offset(0);
+         bs.Read(&controller, &readReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("Read")) != true) {
+            break;
+         }
+      }
+   }
+
+   if (i < count) {
+      fprintf(stderr, "Iteration %d failed\n", i);
+   } else {
+      gettimeofday(&tv, NULL);
+      double endTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+      printf("%0.2f seconds for %d reads for %lld bytes\n", 
+             (endTime - startTime) / 1000000, count, bufferSize * count);
+   }
+
+   if (handle != 0) {
+      BdfsProto::CloseRequest closeReq;   
+      closeReq.set_filehandle(handle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      checkReply(controller, resp, std::string("Close"));
+   }
+}
+
+static void
 WritePerf(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
    trpc::SocketRpcController controller;
@@ -540,7 +629,7 @@ WritePerf(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    while (offset < fileSize) {
       writeReq.set_size(bufferSize);
       writeReq.set_offset(offset);
-      writeReq.set_buffer((const char *)buf);
+      writeReq.set_buffer((const char *)buf, bufferSize);
       bs.Write(&controller, &writeReq, &resp, NULL);
       if (checkReply(controller, resp, std::string("Write")) != true) {
          goto out;
@@ -646,6 +735,7 @@ static Command commands[] = {
    { "rm", Remove },
    { "mkdir", MkDir },
    { "rdperf", ReadPerf },
+   { "rdperf2", ReadPerf2 },
    { "wrperf", WritePerf },
    { "createobj", CreateObject },
    { "bufsize", BufferSize },
@@ -698,7 +788,7 @@ extern int optopt;
 extern int opterr;
 extern int optreset;
 
-static int port;
+static int port = 0;
 static char *hostName = "localhost";
 static char *devName = "/dev/sdb";
 

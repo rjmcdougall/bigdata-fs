@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <pthread.h>
 
 #include <scsi_defs.h>
 #include <bdfs_filter3_defs.h>
@@ -811,8 +812,14 @@ BdfsServer::GetFileBlockLocations(const string& path, int64_t start, int64_t len
    return FAILURE;
 }
 
+void *SCSIMsgThread(void *arg)
+{
+   BdfsServer *bdfsServer = (BdfsServer *)arg;
+   bdfsServer->ProcessSCSIMsgs();
+}
+
 void 
-BdfsServer::Run(BdfsDB *cf, const char *devName)
+BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
 {
    logFP = stdout;
    bdfsDB = cf;
@@ -822,4 +829,133 @@ BdfsServer::Run(BdfsDB *cf, const char *devName)
       return;
    }
    BuildObjectList();
+
+  /*
+   * The ESX version sets up the sense buffer pointer and the emulated 
+   * version doesn't.  So be checking p_hdr->sbp I can tell which version I'm 
+   * running.
+   */
+   if (fastIO && p_hdr->sbp != NULL) {
+      printf("Creating thread for scsi messages\n"); fflush(stdout);
+      pthread_t th;
+      pthread_create(&th, NULL, SCSIMsgThread, this);
+   }
+}
+
+void
+BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
+{
+   FileInfo *fi = NULL;
+   int firstBlock = 0;
+   int lastBlock = 0;
+   BdfsMsgReply reply;
+   reply.msgId = msgInfo.msgId;
+
+   map<int64_t, FileInfo *>::iterator it = handleMap.find(msgInfo.fileId);
+   if (it == handleMap.end()) {
+      fprintf(logFP, "BdsServer::HandleMsg: Couldn't find handle %lld\n", 
+              msgInfo.fileId);
+      reply.status = 1;
+      goto done;
+   }
+
+   fi = it->second;
+
+   if (fi->desc->blocks.size() != 0) {
+      fprintf(logFP, "BdfsServer::HandleMsg: File is in DB\n");
+      reply.status = 1;
+      goto done;
+   } else if (msgInfo.offset >= fi->desc->size) {
+      fprintf(logFP, "BdsServer::HandleMsg: Read past EOF\n");
+      reply.status = 1;
+      goto done;
+   }
+
+   firstBlock = msgInfo.offset / fi->desc->blockSize;
+   lastBlock = (msgInfo.offset + msgInfo.length - 1) / fi->desc->blockSize;
+   if (firstBlock >= fi->desc->blockIds.size()) {
+      fprintf(logFP, "Block %d past last block %d\n", 
+              firstBlock, fi->desc->blockIds.size());
+      reply.status = 1;
+      goto done;
+   } else if (firstBlock != lastBlock) {
+      fprintf(logFP, "HandleMsg: Read crosses blocks\n");
+      reply.status = 1;
+      goto done;
+   }
+
+   reply.status = 0;
+   reply.oid = fi->desc->blockIds[firstBlock].oid;
+   reply.blockNum = fi->desc->blockIds[firstBlock].blockNum;
+   reply.blockOffset = msgInfo.offset % fi->desc->blockSize;
+
+done:
+   struct BdfsPushReplyCDB cdb;
+   cdb.command = SCSI_CMD_BDFS_PUSH_REPLY;
+   cdb.msgId = msgInfo.msgId;
+
+   p_hdr->dxfer_len = sizeof(reply);
+   p_hdr->dxferp = &reply;
+   p_hdr->dxfer_direction = SG_DXFER_TO_DEV;
+   p_hdr->cmdp = (unsigned char *)&cdb;
+   p_hdr->cmd_len = sizeof(cdb);
+   int status = SCSIIssueCommand(p_hdr, "PushReply");
+   if (status != 0) {
+      fprintf(logFP, "Couldn't push reply\n");
+   } else {
+      // fprintf(logFP, "Pushed reply\n");
+   }
+}
+
+void
+BdfsServer::ProcessSCSIMsgs()
+{
+   struct BdfsWaitForMsgCDB cdb;
+   cdb.command = SCSI_CMD_BDFS_REGISTER_SERVER;
+
+   p_hdr->dxfer_len = 0;
+   p_hdr->dxferp = NULL;
+   p_hdr->dxfer_direction = SG_DXFER_NONE;
+   p_hdr->cmdp = (unsigned char *)&cdb;
+   p_hdr->cmd_len = sizeof(cdb);
+   int status = SCSIIssueCommand(p_hdr, "RegisterServer");
+   if (status != 0) {
+      fprintf(stderr, "Couldn't register as server\n");
+      pthread_exit(0);
+   }
+
+   struct timeval tv;
+   gettimeofday(&tv, NULL);
+   double baseTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+
+   int pollCount = 0;
+   while (1) {
+      BdfsMsgInfo msgInfo;
+      cdb.command = SCSI_CMD_BDFS_WAIT_FOR_MSG;
+
+      p_hdr->dxfer_len = sizeof(msgInfo);
+      p_hdr->dxferp = &msgInfo;
+      p_hdr->dxfer_direction = SG_DXFER_FROM_DEV;
+      p_hdr->cmdp = (unsigned char *)&cdb;
+      p_hdr->cmd_len = sizeof(cdb);
+
+      int status = SCSIIssueCommand(p_hdr, NULL);
+      if (status == 0) {
+#ifdef notdef
+         fprintf(stderr, "WaitForMsg returned msgId %lld fid %lld offset %lld length %lld\n", 
+                 msgInfo.msgId, msgInfo.fileId, msgInfo.offset, msgInfo.length);
+#endif
+         HandleMsg(msgInfo);
+      } else {
+#ifdef notdef
+         pollCount++;
+         if (pollCount % 60000 == 0) {
+            printf("%0.2f: Polled %d times\n", (curTime - baseTime) / 1000000.0, 
+                   pollCount);
+         }
+         usleep(1000);
+#endif
+         // fprintf(stderr, "WaitForMsg failed with %d\n", status);
+      }
+   }
 }

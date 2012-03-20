@@ -32,23 +32,20 @@ typedef uint64 BdfsObjectId;
  */
 
 typedef enum BdfsSCSICmd {
-   SCSI_CMD_BDFS_IS_BDFS_ENABLED = 0xd1,  // 0xd1
-   SCSI_CMD_BDFS_INIT_BDFS,               // 0xd2
-   SCSI_CMD_BDFS_OPEN_OBJECT,             // 0xd3
-   SCSI_CMD_BDFS_CREATE_OBJECT,           // 0xd4
-   SCSI_CMD_BDFS_READ_BLOCK,              // 0xd5
-   SCSI_CMD_BDFS_WRITE_BLOCK,             // 0xd6
-   SCSI_CMD_BDFS_ALLOC_BLOCK,             // 0xd7
-   SCSI_CMD_BDFS_FREE_BLOCK ,             // 0xd8
-   SCSI_CMD_BDFS_COMMIT_BLOCK  ,          // 0xd9
-   SCSI_CMD_BDFS_GET_BLOCK_LIST ,         // 0xda
-   SCSI_CMD_BDFS_GET_OBJECT_LIST,         // 0xdb
-   SCSI_CMD_BDFS_STAT_OBJECT,             // 0xdc
-   SCSI_CMD_BDFS_RAW_READ,                // 0xdd
-   SCSI_CMD_BDFS_REGISTER_SERVER,         // 0xde
-   SCSI_CMD_BDFS_READ_FILE,               // 0xdf
-   SCSI_CMD_BDFS_WAIT_FOR_MSG,            // 0xe0
-   SCSI_CMD_BDFS_PUSH_REPLY,              // 0xe1
+   SCSI_CMD_BDFS_OPEN_OBJECT = 0xd1,      // 0xd1
+   SCSI_CMD_BDFS_CREATE_OBJECT,           // 0xd2
+   SCSI_CMD_BDFS_READ_BLOCK,              // 0xd3
+   SCSI_CMD_BDFS_WRITE_BLOCK,             // 0xd4
+   SCSI_CMD_BDFS_ALLOC_BLOCK,             // 0xd5
+   SCSI_CMD_BDFS_FREE_BLOCK ,             // 0xd6
+   SCSI_CMD_BDFS_GET_BLOCK_LIST ,         // 0xd7
+   SCSI_CMD_BDFS_GET_OBJECT_LIST,         // 0xd8
+   SCSI_CMD_BDFS_STAT_OBJECT,             // 0xd9
+   SCSI_CMD_BDFS_RAW_READ,                // 0xda
+   SCSI_CMD_BDFS_REGISTER_SERVER,         // 0xdb
+   SCSI_CMD_BDFS_READ_FILE,               // 0xdc
+   SCSI_CMD_BDFS_WAIT_FOR_MSG,            // 0xdd
+   SCSI_CMD_BDFS_PUSH_REPLY,              // 0xde
 } BdfsSCSICmd;
 
 typedef enum BdfsStatus {
@@ -106,8 +103,9 @@ typedef struct BdfsMsgInfo {
 typedef struct BdfsMsgReply {
    uint64 msgId;
    uint64 oid;
-   uint64 offset;
-   uint64 length;
+   uint64 blockNum;
+   uint64 blockOffset;
+   int    status;
 } BdfsMsgReply;
 
 /* 
@@ -250,7 +248,7 @@ typedef
 struct BdfsPushReplyCDB {
    uint8 command;
    uint8 _pad;
-   uint64 msgID;
+   uint64 msgId;
 }
 #include "vmware_pack_end.h"
 BdfsPushReplyCDB;
