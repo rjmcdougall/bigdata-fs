@@ -745,6 +745,22 @@ BdfsServer::ListStatus(const string& path, ListStatusResult& result)
 }
 
 BdfsServer::Status 
+BdfsServer::GetFileStatus(const string& path, FileStatus& fileStatus)
+{
+   try {
+      BdfsDB::FileDescriptor desc;
+      bdfsDB->GetFile(path, desc);
+      fileStatus.isDirectory= desc.isDirectory;
+      fileStatus.size = desc.size;
+      fileStatus.blockSize = desc.blockSize;
+   } catch (exception& ex) {
+      fprintf(logFP, "getFileStatus: GetFile(%s) failed\n", path.c_str());
+      return FAILURE;
+   }
+   return SUCCESS;
+}
+
+BdfsServer::Status 
 BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -758,6 +774,7 @@ BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
    try {
       BdfsDB::FileDescriptor desc;
       bdfsDB->GetFile(fi->path, desc);
+      fileStatus.isDirectory= desc.isDirectory;
       fileStatus.size = desc.size;
       fileStatus.blockSize = desc.blockSize;
    } catch (exception& ex) {
