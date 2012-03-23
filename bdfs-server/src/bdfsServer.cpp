@@ -75,6 +75,11 @@ OpenObject(const string& objectName, uint64 oid, BdfsServer::ObjectInfo *obj)
    if (status == 0) {
       obj->oid = oid;
       status = StatObject(obj->oid, &obj->info);
+      if (status == 0) {
+         fprintf(logFP, "OpenObject: oid=%llx name=%s,%s numblocks=%d freeblocks=%d\n",
+                 obj->info.oid, objectName.c_str(), obj->info.name, obj->info.numBlocks,
+                 obj->info.freeBlocks);
+      }
    } else {
       fprintf(stderr, "Open failed\n");
    }
@@ -380,24 +385,53 @@ BdfsServer::NewFileOnDisk(FileInfo *fi)
    ObjectInfo *obj = NULL;
    int blockOffset = 0;
    BdfsBlockNumber blockNum = 0;
+   int allocatedBlocks = 0;
+
+   fprintf(logFP, "%d blocks of size %d to allocate\n", 
+           fi->appendBlocks.size(), fi->appendBlocks[0]->length);
+
    for (int i = 0; i < fi->appendBlocks.size(); i++) {
       if (blockOffset == 0) {
-         obj = iter->second[curObjectIndex];
-         curObjectIndex++;
-         if (curObjectIndex == iter->second.size()) {
-            curObjectIndex = 0;
+         int objectsChecked = 0;
+
+         allocatedBlocks++;
+         while (true) {
+            obj = iter->second[curObjectIndex];
+            curObjectIndex++;
+            if (curObjectIndex == iter->second.size()) {
+               curObjectIndex = 0;
+            }
+            if (obj->info.freeBlocks > 0) {
+               break;
+            }
+            objectsChecked++;
+            if (objectsChecked == iter->second.size()) {
+               fprintf(logFP, "No space in any objects");
+               status = FAILURE;
+               goto out;
+            }
          }
+
+         fprintf(logFP, "obj %s with %d free-blocks\n", 
+                 obj->info.name, obj->info.freeBlocks);
          if (AllocateBlock(obj, &blockNum) != 0) {
             status = FAILURE;
             goto out;
          }
+         obj->info.freeBlocks--;
          blockIds.push_back(BdfsDB::BlockId(obj->oid, blockNum));
       }
       if (WriteBlock(obj, blockNum, blockOffset,
-                     fi->appendBlocks[i]->bytes, fi->appendBlocks[i]->length) < 0) {
+                     fi->appendBlocks[i]->bytes, fi->appendBlocks[i]->length) != 0) {
          fprintf(logFP, "BdfsServer::NewFile: Failed to write block\n");
-         status = FAILURE;
-         goto out;
+         if (WriteBlock(obj, blockNum, blockOffset,
+                        fi->appendBlocks[i]->bytes, fi->appendBlocks[i]->length) != 0) {
+            fprintf(logFP, "BdfsServer::NewFile: Failed to write block again\n");
+            status = FAILURE;
+            goto out;
+         } else {
+            fprintf(logFP, "BdfsServer::NewFile: 2nd write worked\n");
+         }
       }
       blockOffset += fi->appendBlocks[i]->length;
       if (blockOffset == obj->info.blockSize) {
@@ -419,6 +453,7 @@ out:
          map<BdfsObjectId, ObjectInfo *>::iterator iter = 
             bdfsObjectOidMap.find(blockIds[i].oid);
          FreeBlock(iter->second, blockIds[i].blockNum);
+         iter->second->info.freeBlocks++;
       }
    }
 
@@ -804,12 +839,24 @@ BdfsServer::Rename(const string& srcPath, const string& dstPath)
 BdfsServer::Status 
 BdfsServer::DeleteFile(const string& path)
 {
+   BdfsDB::FileDescriptor desc;
    try {
-      BdfsDB::FileDescriptor desc;
       bdfsDB->GetFile(path, desc);
    } catch (exception& ex) {
       fprintf(logFP, "BdfsServer::DeleteFile: %s not found\n", path.c_str());
       return NOT_FOUND;
+   }
+
+   for (int i = 0; i < desc.blockIds.size(); i++) {
+      map<BdfsObjectId, ObjectInfo *>::iterator iter = 
+            bdfsObjectOidMap.find(desc.blockIds[i].oid);
+      if (iter == bdfsObjectOidMap.end()) {
+         printf("DeleteFile: Can't find object %lld\n", desc.blockIds[i].oid);
+      } else {
+         FreeBlock(iter->second, desc.blockIds[i].blockNum);
+         iter->second->info.freeBlocks++;
+         printf("DeleteFile: freeBlocks %d\n", iter->second->info.freeBlocks);
+      }
    }
 
    try {
@@ -964,14 +1011,6 @@ BdfsServer::ProcessSCSIMsgs()
 #endif
          HandleMsg(msgInfo);
       } else {
-#ifdef notdef
-         pollCount++;
-         if (pollCount % 60000 == 0) {
-            printf("%0.2f: Polled %d times\n", (curTime - baseTime) / 1000000.0, 
-                   pollCount);
-         }
-         usleep(1000);
-#endif
          // fprintf(stderr, "WaitForMsg failed with %d\n", status);
       }
    }

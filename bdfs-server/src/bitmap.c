@@ -6,8 +6,8 @@
 void 
 BitmapFree(BdfsBitmap *bm)
 {
-   if (bm->bitmap != NULL) {
-      Bdfs_Free(bm->bitmap);
+   if (bm != NULL) {
+      Bdfs_Free(bm);
    }
 }
 
@@ -24,7 +24,7 @@ BitmapAlloc(int numBlocks)
    }
    int bitmapSize = sizeof(BitmapBlock) * numBitmapBlocks;
    int totalSize = ROUNDUP(sizeof(BdfsBitmap) + bitmapSize, SECTOR_SIZE);
-   BdfsBitmap *bm = (BdfsBitmap *)malloc(totalSize);
+   BdfsBitmap *bm = (BdfsBitmap *)Bdfs_Alloc(totalSize);
    bm->onDiskSize = totalSize;
    bm->bitmapBlockCount = numBitmapBlocks;
    bm->topMap = FULL_BITMAP_BLOCK;
@@ -97,7 +97,7 @@ BitmapFindSetBit(BdfsBitmap *bm)
       return -1;
    }
 
-   if (secondMapBit > bm->bitmapBlockCount) {
+   if (secondMapBit >= bm->bitmapBlockCount) {
       Log("Out of space!");
       return -1;
    }

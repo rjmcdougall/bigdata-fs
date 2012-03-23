@@ -329,6 +329,7 @@ error:
 VMK_ReturnStatus
 OpenObject(char *path, BdfsObject **outObj)
 {
+   int i;
    FS_FileHandleID fid = 0;
    uint8 buffer[SECTOR_SIZE];
    BdfsObjectHeader *hdr;
@@ -382,7 +383,15 @@ OpenObject(char *path, BdfsObject **outObj)
    if (status != VMK_OK) {
       goto out;
    }   
-   obj->freeBlocks = obj->numBlocks;
+   obj->freeBlocks = 0;
+   for (i = 0; i < obj->numBlocks; i++) {
+      if (BitmapIsBitSet(obj->bitmap, i)) {
+         obj->freeBlocks++;
+      }
+   }
+
+   Log("object %s: blockSize %d numBlocks %d freeBlocks %d",
+       path, (int)obj->blockSize, (int)obj->numBlocks, (int)obj->freeBlocks);
 
    status = AddObject(obj);
    if (status != VMK_OK) {
@@ -472,19 +481,20 @@ RawIO(BdfsObject *obj, SG_Array *sgArr, uint64 objOffset, Async_Token *token)
 VMK_ReturnStatus
 AllocateBlock(BdfsObject *obj, BdfsBlockNumber *blockNum)
 {
+   int32 newBlockNum;
    VMK_ReturnStatus status = VMK_OK;
 
    Semaphore_Lock(&obj->allocSema);
 
-   *blockNum = BitmapFindSetBit(obj->bitmap);
-   if (*blockNum < 0) {
+   newBlockNum = BitmapFindSetBit(obj->bitmap);
+   if (newBlockNum < 0) {
       Log("Out of space in object\n");
       status = VMK_BAD_PARAM;
       goto out;
    }
 
-   if (!BitmapClearBit(obj->bitmap, *blockNum)) {
-      Warning("Failed to clear bit %d\n", *blockNum);
+   if (!BitmapClearBit(obj->bitmap, newBlockNum)) {
+      Warning("Failed to clear bit %d\n", newBlockNum);
       status = VMK_BAD_PARAM;
       goto out;
    }
@@ -493,11 +503,12 @@ AllocateBlock(BdfsObject *obj, BdfsBlockNumber *blockNum)
 
    if (status != VMK_OK) {
       Warning("Failed to write the bitmap");
-      BitmapSetBit(obj->bitmap, *blockNum);
+      BitmapSetBit(obj->bitmap, newBlockNum);
       status = VMK_BAD_PARAM;
       goto out;
    }
 
+   *blockNum = newBlockNum;
    obj->freeBlocks--;
    ASSERT(obj->freeBlocks >= 0);
 
