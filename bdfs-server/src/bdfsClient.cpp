@@ -129,6 +129,8 @@ out:
 static void
 CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 {
+   struct timeval tv;
+   uint64 lastTime, curTime;
    trpc::SocketRpcController controller;
    BdfsProto::CreateFileRequest createReq;
    BdfsProto::BdfsResponse resp;
@@ -176,6 +178,8 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    handle = resp.filehandle();
    writeReq.set_filehandle(handle);
 
+   gettimeofday(&tv, NULL);
+   lastTime = (uint64)tv.tv_sec * 1000000 + tv.tv_usec;
    offset = 0;
    while (1) {
       int len = read(fd, buf, bufferSize);
@@ -188,16 +192,45 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
          break;
       }
 
-      writeReq.set_size(len);
-      writeReq.set_offset(offset);
-      writeReq.set_buffer((const char *)buf, len);
-      bs.Write(&controller, &writeReq, &resp, NULL);
-      if (checkReply(controller, resp, std::string("Write")) != true) {
-         goto out;
+      if (fastIO) {
+         BdfsRWFileCDB cdb;
+         cdb.command = SCSI_CMD_BDFS_WRITE_FILE;
+         cdb.fid = handle;
+         cdb.vsn = (uint32)(offset >> BDFS_IO_BLOCK_SIZE_SHIFT);
+         p_hdr->dxferp = buf;
+         p_hdr->dxfer_len = bufferSize;
+         p_hdr->dxfer_direction = SG_DXFER_TO_DEV;
+         p_hdr->cmdp = (unsigned char*)&cdb;
+         p_hdr->cmd_len = sizeof(cdb);
+         int status = SCSIIssueCommand(p_hdr, "WriteFile");
+         if (status != 0) {
+            fprintf(stderr, "SCSIIssueCommand failed with status %d\n", status);
+            goto out;
+         }
+      } else {
+         writeReq.set_size(len);
+         writeReq.set_offset(offset);
+         writeReq.set_buffer((const char *)buf, len);
+         bs.Write(&controller, &writeReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("Write")) != true) {
+            goto out;
+         }
       }
 
       offset += len;
+
+      gettimeofday(&tv, NULL);
+      curTime = (uint64)tv.tv_sec * 1000000 + tv.tv_usec;
+      if (curTime - lastTime > 1000000) {
+         char buf[100];
+         sprintf(buf, "%lld", offset);
+         write(1, buf, strlen(buf));
+         lastTime = curTime;
+         write(1, "\r", 1);         
+      }
    }
+
+   printf("%lld\n", offset);
 
    flushReq.set_filehandle(handle);
    bs.Flush(&controller, &flushReq, &resp, NULL);
@@ -298,7 +331,7 @@ CopyOut(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
          int64_t bytesRead;
    
          if (fastIO) {
-            BdfsReadFileCDB cdb;
+            BdfsRWFileCDB cdb;
             cdb.command = SCSI_CMD_BDFS_READ_FILE;
             cdb.fid = handle;
             cdb.vsn = (uint32)(offset >> BDFS_IO_BLOCK_SIZE_SHIFT);
@@ -571,7 +604,7 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    int i;
    for (i = 0; i < count; i++) {
       if (fastIO) {
-         BdfsReadFileCDB cdb;
+         BdfsRWFileCDB cdb;
          cdb.command = SCSI_CMD_BDFS_READ_FILE;
          cdb.fid = handle;
          cdb.vsn = 0;

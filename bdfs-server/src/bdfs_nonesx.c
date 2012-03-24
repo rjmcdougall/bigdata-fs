@@ -88,7 +88,11 @@ SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
       if (isRead) {
          len = read(obj->fid, p_hdr->dxferp, p_hdr->dxfer_len);
       } else {
-         len = write(obj->fid, p_hdr->dxferp, p_hdr->dxfer_len);
+         if (p_hdr->iovec_count != 0) {
+            len = writev(obj->fid, (struct iovec *)p_hdr->dxferp, p_hdr->iovec_count);
+         } else {
+            len = write(obj->fid, p_hdr->dxferp, p_hdr->dxfer_len);
+         }
       }
 
       ReleaseObject(obj);

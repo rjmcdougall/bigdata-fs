@@ -44,8 +44,9 @@ typedef enum BdfsSCSICmd {
    SCSI_CMD_BDFS_RAW_READ,                // 0xda
    SCSI_CMD_BDFS_REGISTER_SERVER,         // 0xdb
    SCSI_CMD_BDFS_READ_FILE,               // 0xdc
-   SCSI_CMD_BDFS_WAIT_FOR_MSG,            // 0xdd
-   SCSI_CMD_BDFS_PUSH_REPLY,              // 0xde
+   SCSI_CMD_BDFS_WRITE_FILE,              // 0xdd
+   SCSI_CMD_BDFS_WAIT_FOR_MSG,            // 0xde
+   SCSI_CMD_BDFS_PUSH_REPLY,              // 0xdf
 } BdfsSCSICmd;
 
 typedef enum BdfsStatus {
@@ -225,14 +226,14 @@ BdfsStatObjectCDB;
 
 typedef 
 #include "vmware_pack_begin.h"
-struct BdfsReadFileCDB {
+struct BdfsRWFileCDB {
    uint8 command;
    uint8 _pad;
    uint64 fid;
    uint32 vsn;
 }
 #include "vmware_pack_end.h"
-BdfsReadFileCDB;
+BdfsRWFileCDB;
 
 typedef 
 #include "vmware_pack_begin.h"
