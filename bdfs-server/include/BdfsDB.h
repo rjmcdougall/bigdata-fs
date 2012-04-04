@@ -28,7 +28,7 @@ public:
 
       ~ByteArray() {
          if (bytes != NULL) {
-            delete [] bytes;
+            free(bytes);
          }
       }
 

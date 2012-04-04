@@ -91,6 +91,8 @@ class BdfsServer {
                appending = inAppending;
                appendOffset = 0;      
                appendBlockOffset = 0;
+               appendBlockIndex = -1;
+               lastWrittenBlockOffset = 0;           
                blockSize = inBlockSize;
                refCount = 1;
             }
@@ -109,8 +111,11 @@ class BdfsServer {
             bool                             appending;   
             int64_t                          appendOffset;
             int                              appendBlockOffset;
+            int                              appendBlockIndex;
+            int                              lastWrittenBlockOffset;
             std::vector<BdfsDB::ByteArray *> appendBlocks;      
             int64_t                          blockSize;
+            std::vector<BdfsDB::BlockId>     appendBlockIds;
             int                              refCount;
       };
 
@@ -129,6 +134,11 @@ class BdfsServer {
       void BuildObjectList();
       void AddObject(const std::string& name, BdfsObjectId oid);
       void HandleMsg(BdfsMsgInfo& msgInfo);
+      void FreeBlockIds(std::vector<BdfsDB::BlockId> &blockIds);
+      Status WriteNextBlock(FileInfo *fi);
+      BdfsServer::ObjectInfo *SelectAllocationObject(int64_t blockSize);
+      void ReportAllocationError(ObjectInfo *obj);
+      Status AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& blockNum);
 };
 
 #endif
