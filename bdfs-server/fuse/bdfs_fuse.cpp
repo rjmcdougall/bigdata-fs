@@ -69,7 +69,7 @@ static int checkReply(trpc::SocketRpcController& controller, BdfsProto::BdfsResp
 
 static int bdfs_getattr(const char *path, struct stat *stbuf)
 {
-   int res = 0;
+   int rtn = 0;
    trpc::SocketRpcController controller;
    BdfsProto::GetFileStatusRequest req;
    BdfsProto::BdfsResponse resp;
@@ -83,10 +83,11 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
    } else {
       req.set_name(path);
       bs->GetFileStatus(&controller, &req, &resp, NULL);
-      if (checkReply(controller, resp, std::string("GetFileStatus"))) {
+      if (rtn = checkReply(controller, resp, std::string("GetFileStatus"))) {
          goto out;
       }
       if (resp.statuses_size() != 1) {
+         rtn = -ENOENT;
          goto out;
       }
       const BdfsProto::FileStatus fileStatus = resp.statuses(0);
@@ -102,7 +103,7 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
 
 out:
 
-   return res;
+   return rtn;
 }
 
 static int bdfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
@@ -147,6 +148,26 @@ out:
    return 0;
 }
 
+static int bdfs_mkdir(const char *path, mode_t mode)
+{
+
+   trpc::SocketRpcController controller;
+   BdfsProto::MkdirRequest req;
+   BdfsProto::BdfsResponse resp;
+   struct stat st;
+   int rtn;
+   BdfsProto::FsPermission *permission = req.mutable_permission();
+
+   string dir = path;
+   req.set_name(dir);
+   permission->set_perm(0);
+   bs->Mkdir(&controller, &req, &resp, NULL);
+   return checkReply(controller, resp, std::string("Mkdir"));
+
+out:
+   return 0;
+}
+
 static int bdfs_open(const char *path, struct fuse_file_info *fi)
 {
    trpc::SocketRpcController controller;
@@ -158,6 +179,29 @@ static int bdfs_open(const char *path, struct fuse_file_info *fi)
    openReq.set_name(path);
    bs->Open(&controller, &openReq, &resp, NULL);
    if (rtn = checkReply(controller, resp, std::string("Open"))) {
+      return rtn;
+   }
+   fi->fh = resp.filehandle();
+
+   return 0;
+}
+
+static int bdfs_create(const char *path, mode_t mode, struct fuse_file_info *fi)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::CreateFileRequest createReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReturnStatus status;
+   BdfsProto::FsPermission *permission = createReq.mutable_permission();
+   int rtn;
+
+   createReq.set_name(path);
+   createReq.set_overwrite(true);
+   createReq.set_replication(1);
+   createReq.set_blocksize(65536);
+   permission->set_perm(0);
+   bs->CreateFile(&controller, &createReq, &resp, NULL);
+   if (rtn = checkReply(controller, resp, std::string("Createfile"))) {
       return rtn;
    }
    fi->fh = resp.filehandle();
@@ -286,6 +330,8 @@ int main(int argc, char *argv[])
 
    bdfs_oper.getattr	= bdfs_getattr;
    bdfs_oper.readdir	= bdfs_readdir;
+   bdfs_oper.mkdir      = bdfs_mkdir;
+   bdfs_oper.create     = bdfs_create;
    bdfs_oper.open	= bdfs_open;
    bdfs_oper.read	= bdfs_read;
 

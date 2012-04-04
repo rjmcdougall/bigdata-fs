@@ -33,7 +33,7 @@ bool setup_listen()
 
    memset(&addr,0,sizeof(struct sockaddr_in));
    addr.sin_family = AF_INET;
-   addr.sin_port = htons(0);
+   addr.sin_port = htons(8000);
    addr.sin_addr.s_addr = htonl(INADDR_ANY);
 
    if(0 != bind(s_listen,(struct sockaddr*)&addr,sizeof(struct sockaddr_in)))

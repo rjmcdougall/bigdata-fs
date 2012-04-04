@@ -869,14 +869,10 @@ int main(int argc, char **argv) {
       exit(1);
    }
 
-   // Get a new Connection that uses this socket
    trpc::Connection * cconn = new trpc::Connection(s);
-
-   // Set up the RPC stub
    trpc::SocketRpcChannel channel(cconn);
    BdfsProto::BdfsService_Stub bs(&channel);
 
-   // launch a worker thread that runs the connection
    ClientThread client(cconn);
    pthread_t cthread;
    int ret = pthread_create(&cthread,NULL,start_thread,&client);

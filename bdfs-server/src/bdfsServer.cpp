@@ -747,20 +747,35 @@ BdfsServer::ListStatus(const string& path, ListStatusResult& result)
 BdfsServer::Status 
 BdfsServer::GetFileStatus(const string& path, FileStatus& fileStatus)
 {
-   try {
-      BdfsDB::FileDescriptor desc;
-      bdfsDB->GetFile(path, desc);
-      fileStatus.isDirectory= desc.isDirectory;
-      fileStatus.size = desc.size;
-      fileStatus.blockSize = desc.blockSize;
-   } catch (exception& ex) {
-      fprintf(logFP, "getFileStatus: GetFile(%s) failed\n", path.c_str());
-      return FAILURE;
+
+   bool transient = false;
+
+//rmc
+   map<string, FileInfo *>::iterator it;
+   it = nameMap.find(path);
+   if (it != nameMap.end()) {
+      transient = true; 
    }
+
+   BdfsDB::FileDescriptor desc;
+   try {
+      bdfsDB->GetFile(path, desc);
+   } catch (exception& ex) {
+      //fprintf(logFP, "getFileStatus: GetFile(%s) failed\n", path.c_str());
+      if (transient == true) {
+         fileStatus.size = 0;
+         fileStatus.isDirectory = false;
+         return SUCCESS;
+      } else 
+         return FAILURE;
+   }
+   fileStatus.isDirectory= desc.isDirectory;
+   fileStatus.size = desc.size;
+   fileStatus.blockSize = desc.blockSize;
    return SUCCESS;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -783,25 +798,25 @@ BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
    }
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
 {
    map<BdfsObjectId, BdfsServer::ObjectInfo *>::iterator iter;
    for (iter = bdfsObjectOidMap.begin();
-        iter != bdfsObjectOidMap.end();
-        iter++) {
+         iter != bdfsObjectOidMap.end();
+         iter++) {
       objectList.push_back(*(iter->second));
    }
    return SUCCESS;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::Rename(const string& srcPath, const string& dstPath)
 {
    return FAILURE;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::DeleteFile(const string& path)
 {
    try {
@@ -822,9 +837,9 @@ BdfsServer::DeleteFile(const string& path)
    return SUCCESS;
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::GetFileBlockLocations(const string& path, int64_t start, int64_t len,
-                                  vector<BlockLocation>& locations)
+      vector<BlockLocation>& locations)
 {
    return FAILURE;
 }
@@ -835,7 +850,7 @@ void *SCSIMsgThread(void *arg)
    bdfsServer->ProcessSCSIMsgs();
 }
 
-void 
+   void 
 BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
 {
    logFP = stdout;
@@ -847,11 +862,11 @@ BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
    }
    BuildObjectList();
 
-  /*
-   * The ESX version sets up the sense buffer pointer and the emulated 
-   * version doesn't.  So be checking p_hdr->sbp I can tell which version I'm 
-   * running.
-   */
+   /*
+    * The ESX version sets up the sense buffer pointer and the emulated 
+    * version doesn't.  So be checking p_hdr->sbp I can tell which version I'm 
+    * running.
+    */
    if (fastIO && p_hdr->sbp != NULL) {
       printf("Creating thread for scsi messages\n"); fflush(stdout);
       pthread_t th;
@@ -859,7 +874,7 @@ BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
    }
 }
 
-void
+   void
 BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
 {
    FileInfo *fi = NULL;
@@ -871,7 +886,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    map<int64_t, FileInfo *>::iterator it = handleMap.find(msgInfo.fileId);
    if (it == handleMap.end()) {
       fprintf(logFP, "BdsServer::HandleMsg: Couldn't find handle %lld\n", 
-              msgInfo.fileId);
+            msgInfo.fileId);
       reply.status = 1;
       goto done;
    }
@@ -892,7 +907,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    lastBlock = (msgInfo.offset + msgInfo.length - 1) / fi->desc->blockSize;
    if (firstBlock >= fi->desc->blockIds.size()) {
       fprintf(logFP, "Block %d past last block %d\n", 
-              firstBlock, fi->desc->blockIds.size());
+            firstBlock, fi->desc->blockIds.size());
       reply.status = 1;
       goto done;
    } else if (firstBlock != lastBlock) {
@@ -924,7 +939,7 @@ done:
    }
 }
 
-void
+   void
 BdfsServer::ProcessSCSIMsgs()
 {
    struct BdfsWaitForMsgCDB cdb;
@@ -960,7 +975,7 @@ BdfsServer::ProcessSCSIMsgs()
       if (status == 0) {
 #ifdef notdef
          fprintf(stderr, "WaitForMsg returned msgId %lld fid %lld offset %lld length %lld\n", 
-                 msgInfo.msgId, msgInfo.fileId, msgInfo.offset, msgInfo.length);
+               msgInfo.msgId, msgInfo.fileId, msgInfo.offset, msgInfo.length);
 #endif
          HandleMsg(msgInfo);
       } else {
@@ -968,7 +983,7 @@ BdfsServer::ProcessSCSIMsgs()
          pollCount++;
          if (pollCount % 60000 == 0) {
             printf("%0.2f: Polled %d times\n", (curTime - baseTime) / 1000000.0, 
-                   pollCount);
+                  pollCount);
          }
          usleep(1000);
 #endif

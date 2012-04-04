@@ -240,7 +240,6 @@ void BdfsDBImpl::GetFile(const string& fileName, BdfsDBImpl::FileDescriptor& des
          for (int i = 0; i < rowsReturned; i++) {
             Column col = columnsByKey[i].column;
             string name = col.name;
-            // Skip first entry if reading a continuing slice
             if (range.start == name) {
                continue;
             }
@@ -341,7 +340,7 @@ string BdfsDBImpl::LookupObjectByOid(int64_t oid)
       char key[20];
       sprintf(key, "%x", oid);
       client->get_slice(columnsByKey, key, columnParent, predicate, 
-                        ConsistencyLevel::ALL);
+            ConsistencyLevel::ALL);
       Column col = columnsByKey[0].column;
       return col.value;
    } catch (exception ex) {
@@ -370,12 +369,12 @@ void BdfsDBImpl::GetObjectList(vector<BdfsDBImpl::ObjectListEntry *>& objList)
       vector<KeySlice> keySlices;
 
       client->get_range_slices(keySlices, columnParent, 
-                               predicate, keyRange, ConsistencyLevel::ONE);
+            predicate, keyRange, ConsistencyLevel::ONE);
       for (int i = 0; i < keySlices.size(); i++) {
          for (int j = 0; j < keySlices[i].columns.size(); j++) {
             Column& col = keySlices[i].columns[j].column;
             objList.push_back(new ObjectListEntry(keySlices[i].key,
-                              *((int64_t *)col.value.c_str())));
+                     *((int64_t *)col.value.c_str())));
          }
       }
    } catch (exception& ex) {
@@ -385,6 +384,9 @@ void BdfsDBImpl::GetObjectList(vector<BdfsDBImpl::ObjectListEntry *>& objList)
 
 void BdfsDBImpl::GetFileList(vector<string>& fileList) 
 {
+   int rowsReturned = 0;
+   bool lastRecord = false;
+   int rowCount = 100;
    try {
       string columnFamily = "Directory";
 
@@ -392,23 +394,38 @@ void BdfsDBImpl::GetFileList(vector<string>& fileList)
       SliceRange range;
       range.start = "";
       range.finish = "";
-      predicate.__set_slice_range(range);
-
-      ColumnParent columnParent;
-      columnParent.column_family = columnFamily;
-
       KeyRange keyRange;
       keyRange.__set_start_key("");
-      keyRange.__set_end_key("");
+      while (lastRecord == false) {
+         predicate.__set_slice_range(range);
 
-      vector<KeySlice> keySlices;
+         ColumnParent columnParent;
+         columnParent.column_family = columnFamily;
 
-      client->get_range_slices(keySlices, columnParent, 
-                               predicate, keyRange, ConsistencyLevel::ONE);
-      for (int i = 0; i < keySlices.size(); i++) {
-         if (keySlices[i].columns.size() > 0) {
-            fileList.push_back(keySlices[i].key);
+         keyRange.__set_end_key("");
+         keyRange.__set_count(rowCount);
+
+         vector<KeySlice> keySlices;
+
+         client->get_range_slices(keySlices, columnParent, 
+               predicate, keyRange, ConsistencyLevel::ONE);
+
+         rowsReturned = keySlices.size();
+         if (rowsReturned < rowCount) {
+            lastRecord = true;
          }
+
+        int i;
+         for (i = 0; i < rowsReturned; i++) {
+            if (range.start == keySlices[i].key) {
+               continue;
+            }
+            range.start = keySlices[i].key;
+            if (keySlices[i].columns.size() > 0) {
+               fileList.push_back(keySlices[i].key);
+            }
+         }
+         keyRange.__set_start_key(keySlices[i - 1].key);
       }
    } catch (exception& ex) {
       throw ex;
