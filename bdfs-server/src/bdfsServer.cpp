@@ -909,7 +909,7 @@ BdfsServer::GetFileStatus(const string& path, FileStatus& fileStatus)
    return SUCCESS;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -932,7 +932,7 @@ BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
    }
 }
 
-   BdfsServer::Status
+BdfsServer::Status
 BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
 {
    map<BdfsObjectId, BdfsServer::ObjectInfo *>::iterator iter;
@@ -944,13 +944,13 @@ BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
    return SUCCESS;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::Rename(const string& srcPath, const string& dstPath)
 {
    return FAILURE;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::DeleteFile(const string& path)
 {
    BdfsDB::FileDescriptor desc;
@@ -983,7 +983,7 @@ BdfsServer::DeleteFile(const string& path)
    return SUCCESS;
 }
 
-   BdfsServer::Status
+BdfsServer::Status
 BdfsServer::GetFileBlockLocations(const string& path, int64_t start, int64_t len,
       vector<BlockLocation>& locations)
 {
@@ -996,7 +996,7 @@ void *SCSIMsgThread(void *arg)
    bdfsServer->ProcessSCSIMsgs();
 }
 
-   void 
+void 
 BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
 {
    logFP = stdout;
@@ -1020,7 +1020,7 @@ BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
    }
 }
 
-   void
+void
 BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
 {
    BdfsMsgReply reply;
@@ -1098,7 +1098,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    }
 }
 
-   void
+void
 BdfsServer::ProcessSCSIMsgs()
 {
    struct BdfsWaitForMsgCDB cdb;

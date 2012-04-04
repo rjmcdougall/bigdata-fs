@@ -811,7 +811,7 @@ static Command commands[] = {
 };
 
 
-   static void
+static void
 DoCmd(BdfsProto::BdfsService_Stub& bs, vector<string>& args)
 {
    for (int i = 0; i < sizeof(commands) / sizeof(Command); i++) {
