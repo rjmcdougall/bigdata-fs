@@ -106,6 +106,22 @@ out:
    return rtn;
 }
 
+static int bdfs_chown(const char* path, uid_t uid, gid_t gid)
+{
+   return 0;
+}
+
+static int bdfs_utimens(const char* path, const struct timespec ts[2])
+{
+   return 0;
+}
+
+static int bdfs_truncate(const char* path, off_t size)
+{
+   return 0;
+}
+
+
 static int bdfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
       off_t offset, struct fuse_file_info *fi)
 {
@@ -162,10 +178,8 @@ static int bdfs_mkdir(const char *path, mode_t mode)
    req.set_name(dir);
    permission->set_perm(0);
    bs->Mkdir(&controller, &req, &resp, NULL);
-   return checkReply(controller, resp, std::string("Mkdir"));
 
-out:
-   return 0;
+   return checkReply(controller, resp, std::string("Mkdir"));
 }
 
 static int bdfs_open(const char *path, struct fuse_file_info *fi)
@@ -182,6 +196,25 @@ static int bdfs_open(const char *path, struct fuse_file_info *fi)
       return rtn;
    }
    fi->fh = resp.filehandle();
+
+   return 0;
+}
+
+static int bdfs_release(const char* path, struct fuse_file_info *fi)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::CloseRequest closeReq;
+   BdfsProto::BdfsResponse resp;
+
+   printf("Close %d\n", fi->fh);
+
+   if (fi->fh) {
+      closeReq.set_filehandle(fi->fh);
+      bs->Close(&controller, &closeReq, &resp, NULL);
+      if (checkReply(controller, resp, std::string("Close")) != true) {
+         printf("close failed");
+      }
+   }
 
    return 0;
 }
@@ -250,6 +283,44 @@ static int bdfs_read(const char *path, char *buf, size_t size, off_t offset,
    }
 
    return bytesRead;
+}
+
+
+static int bdfs_write(const char *path, const char *buf, size_t size, off_t offset,
+      struct fuse_file_info *fi)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::WriteRequest writeReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReturnStatus status;
+   string buffer;
+   int rtn;
+   size_t bytesRemaining = size;
+   size_t bytesWritten = 0;
+   size_t trimSize;
+
+   while (bytesRemaining) {
+      trimSize = bytesRemaining;
+      if (trimSize > bufferSize) {
+         trimSize = bufferSize;
+      }
+
+      writeReq.set_filehandle(fi->fh);
+      writeReq.set_size(trimSize);
+      writeReq.set_offset(offset);
+      writeReq.set_buffer((const char *)buf, trimSize);
+      bs->Write(&controller, &writeReq, &resp, NULL);
+      if (rtn = checkReply(controller, resp, std::string("Write"))) {
+         return rtn;
+      }
+
+      bytesWritten += trimSize;
+      offset += trimSize;
+      bytesRemaining -= trimSize;
+      if (bytesRemaining < 0)
+         bytesRemaining = 0;
+   }
+   return bytesWritten;
 }
 
 class ClientThread
@@ -329,11 +400,16 @@ int main(int argc, char *argv[])
    char *fuse_arg[5];
 
    bdfs_oper.getattr	= bdfs_getattr;
+   bdfs_oper.chown	= bdfs_chown;
+   bdfs_oper.utimens	= bdfs_utimens;
+   bdfs_oper.truncate	= bdfs_truncate;
    bdfs_oper.readdir	= bdfs_readdir;
    bdfs_oper.mkdir      = bdfs_mkdir;
    bdfs_oper.create     = bdfs_create;
    bdfs_oper.open	= bdfs_open;
    bdfs_oper.read	= bdfs_read;
+   bdfs_oper.write	= bdfs_write;
+   bdfs_oper.release	= bdfs_release;
 
    int argindex = parse_options(argc,argv);
 

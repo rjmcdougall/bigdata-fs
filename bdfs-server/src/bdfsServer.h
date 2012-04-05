@@ -91,7 +91,7 @@ class BdfsServer {
                appending = inAppending;
                appendOffset = 0;      
                appendBlockOffset = 0;
-               appendBlockIndex = -1;
+               appendBlockIndex = 0;
                lastWrittenBlockOffset = 0;           
                blockSize = inBlockSize;
                refCount = 1;

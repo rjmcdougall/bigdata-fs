@@ -1,6 +1,6 @@
 INCLUDES=-I . -I ../bora/public -I ../include -I ../trpc
 
-GFLAGS=-g
+GFLAGS=-g -DDEBUG
 
 NON_ESX_OBJ=bitmap.o bdfs_object.o stubs.o bdfs_nonesx.o
 ESX_OBJ=bdfs_esx.o
