@@ -326,6 +326,10 @@ BdfsServer::Open(const string& path, FileHandle& handle)
    if (it != nameMap.end()) {
       handle = it->second->handle;
       it->second->refCount++;
+#ifdef DEBUG
+      fprintf(logFP, "BdfsServer::Open found a fileinfo in memory: size %d blockSize %d\n",
+            (int)it->second->desc->size, (int)it->second->desc->blockSize);
+#endif
       return SUCCESS;
    }
 
@@ -334,7 +338,7 @@ BdfsServer::Open(const string& path, FileHandle& handle)
       bdfsDB->GetFile(string(path), *desc);
 #ifdef DEBUG
       fprintf(logFP, "BdfsServer::Open: size %d blockSize %d\n",
-              (int)desc->size, (int)desc->blockSize);
+            (int)desc->size, (int)desc->blockSize);
 #endif
       handle = nextFileHandle++;
       FileInfo *fi = new FileInfo(path, handle, desc, desc->blockSize, false);
@@ -347,7 +351,7 @@ BdfsServer::Open(const string& path, FileHandle& handle)
    }
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::Flush(FileHandle handle)
 {
    int status = 0;
@@ -370,7 +374,7 @@ BdfsServer::Flush(FileHandle handle)
    }
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::NewFile(FileInfo *fi)
 {
    if (fi->appendBlockIds.size() == 0 && fi->appendOffset <= minBlockSize / 2) {
@@ -380,7 +384,7 @@ BdfsServer::NewFile(FileInfo *fi)
    }
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::NewFileInDB(FileInfo *fi)
 {
    try {
@@ -393,19 +397,19 @@ BdfsServer::NewFileInDB(FileInfo *fi)
 
 }
 
-void
+   void
 BdfsServer::FreeBlockIds(vector<BdfsDB::BlockId> &blockIds)
 {
    for (int i = 0; i < blockIds.size(); i++) {
       map<BdfsObjectId, ObjectInfo *>::iterator iter = 
-            bdfsObjectOidMap.find(blockIds[i].oid);
+         bdfsObjectOidMap.find(blockIds[i].oid);
       FreeBlock(iter->second, blockIds[i].blockNum);
       iter->second->info.freeBlocks++;
    }
    blockIds.clear();
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::NewFileOnDisk(FileInfo *fi)
 {
    BdfsServer::Status status = SUCCESS;
@@ -420,7 +424,7 @@ BdfsServer::NewFileOnDisk(FileInfo *fi)
    if (status == SUCCESS) {
       try {
          bdfsDB->AddFile(fi->path, fi->appendOffset, 
-                         fi->blockSize, fi->appendBlockIds);
+               fi->blockSize, fi->appendBlockIds);
          fi->appendBlockIds.clear();
       } catch (exception& ex) {
          fprintf(logFP, "AddFile failed\n");
@@ -431,13 +435,13 @@ BdfsServer::NewFileOnDisk(FileInfo *fi)
    return status;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::AppendFile(FileInfo *fi)
 {
    return FAILURE;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::Write(FileHandle handle, const void *buf, int64_t size, int64_t offset)
 {
 #ifdef DEBUG
@@ -501,13 +505,13 @@ BdfsServer::Write(FileHandle handle, const void *buf, int64_t size, int64_t offs
    return SUCCESS;
 }
 
-BdfsServer::ObjectInfo *
+   BdfsServer::ObjectInfo *
 BdfsServer::SelectAllocationObject(int64_t blockSize)
 {
    map<int64_t, vector<ObjectInfo *> >::iterator it = bdfsObjectSizeMap.find(blockSize);
    if (it == bdfsObjectSizeMap.end()) {
       fprintf(logFP, "BdfsServer::SelectAllocationObject: No object with size %lld\n", 
-              blockSize);
+            blockSize);
       return NULL;
    }
    for (int i = 0; i < it->second.size(); i++) {
@@ -520,12 +524,12 @@ BdfsServer::SelectAllocationObject(int64_t blockSize)
    return NULL;
 }
 
-void
+   void
 BdfsServer::ReportAllocationError(ObjectInfo *obj)
 {
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& blockNum)
 {
    while (true) {
@@ -544,7 +548,7 @@ BdfsServer::AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& block
    }
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::WriteNextBlock(FileInfo *fi)
 {
    // fprintf(logFP, "WriteNextBlock: Writing block @ %d\n", fi->appendOffset);
@@ -616,13 +620,13 @@ BdfsServer::WriteNextBlock(FileInfo *fi)
    return SUCCESS;
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::Read(FileHandle handle, void *buf, int64_t size, int64_t offset,
-                 int64_t& bytesRead)
+      int64_t& bytesRead)
 {
 #ifdef DEBUG
    fprintf(logFP, "BdfsServer::Read: %lld %d %d\n", 
-           handle, (int)size, (int)offset); fflush(logFP);
+         handle, (int)size, (int)offset); fflush(logFP);
 #endif
 
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -649,9 +653,9 @@ BdfsServer::Read(FileHandle handle, void *buf, int64_t size, int64_t offset,
    }
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::ReadFromDB(FileInfo *fi, void *buf, int64_t size, int64_t offset,
-                       int64_t& bytesRead)
+      int64_t& bytesRead)
 {
    ASSERT(offset + size <= fi->desc->size);
    if (fi->desc->size == fi->desc->blocks[0]->length) {
@@ -689,16 +693,16 @@ BdfsServer::ReadFromDB(FileInfo *fi, void *buf, int64_t size, int64_t offset,
    return SUCCESS;
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
-                         int64_t& bytesRead)
+      int64_t& bytesRead)
 {
    int bufSize = 65536;
    void *tbuf;
    if (posix_memalign(&tbuf, PAGE_SIZE, bufSize) < 0) {
       char buf[100];
       fprintf(logFP, "read: posix_memalign failed: %s",
-              strerror_r(errno, buf, sizeof(buf)));
+            strerror_r(errno, buf, sizeof(buf)));
       return INVALID_ARGUMENT;
    }
 
@@ -716,7 +720,7 @@ BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
             bdfsObjectOidMap.find(fi->desc->blockIds[blockIndex].oid);
          if (iter == bdfsObjectOidMap.end()) {
             fprintf(logFP, "Failed to lookup object %lld\n", 
-                    fi->desc->blockIds[blockIndex].oid);
+                  fi->desc->blockIds[blockIndex].oid);
             return INVALID_ARGUMENT;
          }
          obj = iter->second;
@@ -755,7 +759,7 @@ BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
    return SUCCESS;
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::Close(FileHandle handle)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -776,7 +780,7 @@ BdfsServer::Close(FileHandle handle)
    return SUCCESS;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::Mkdir(const string& path, FsPermission permission)
 {
    try {
@@ -812,7 +816,7 @@ BdfsServer::Mkdir(const string& path, FsPermission permission)
    }
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::ListStatus(const string& path, ListStatusResult& result)
 {
    if (path != "/") {
@@ -858,8 +862,8 @@ BdfsServer::ListStatus(const string& path, ListStatusResult& result)
             bdfsDB->GetFile(fileList[i], desc);
 #ifdef DEBUG
             fprintf(logFP, "BdfsServer::ListStatus: %s %ssize %d blockSize %lld\n",
-                    fileList[i].c_str(), desc.isDirectory ? "DIR " : "", 
-                    (int)desc.size, desc.blockSize);
+                  fileList[i].c_str(), desc.isDirectory ? "DIR " : "", 
+                  (int)desc.size, desc.blockSize);
 #endif
             FileStatus *status = new FileStatus();
             status->name = tail;                    
@@ -869,7 +873,7 @@ BdfsServer::ListStatus(const string& path, ListStatusResult& result)
             result.list.push_back(status);
          } catch (exception& ex) {
             fprintf(logFP, "BdfsServer::ListStatus: Failed to GetFile(%s): %s\n",
-                    fileList[i].c_str(), ex.what());
+                  fileList[i].c_str(), ex.what());
             return FAILURE;
          }
       }
@@ -878,13 +882,13 @@ BdfsServer::ListStatus(const string& path, ListStatusResult& result)
    return SUCCESS;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::GetFileStatus(const string& path, FileStatus& fileStatus)
 {
 
    bool transient = false;
 
-//rmc
+   //rmc
    map<string, FileInfo *>::iterator it;
    it = nameMap.find(path);
    if (it != nameMap.end()) {
@@ -909,7 +913,7 @@ BdfsServer::GetFileStatus(const string& path, FileStatus& fileStatus)
    return SUCCESS;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -932,7 +936,7 @@ BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
    }
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
 {
    map<BdfsObjectId, BdfsServer::ObjectInfo *>::iterator iter;
@@ -944,13 +948,13 @@ BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
    return SUCCESS;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::Rename(const string& srcPath, const string& dstPath)
 {
    return FAILURE;
 }
 
-BdfsServer::Status 
+   BdfsServer::Status 
 BdfsServer::DeleteFile(const string& path)
 {
    BdfsDB::FileDescriptor desc;
@@ -963,7 +967,7 @@ BdfsServer::DeleteFile(const string& path)
 
    for (int i = 0; i < desc.blockIds.size(); i++) {
       map<BdfsObjectId, ObjectInfo *>::iterator iter = 
-            bdfsObjectOidMap.find(desc.blockIds[i].oid);
+         bdfsObjectOidMap.find(desc.blockIds[i].oid);
       if (iter == bdfsObjectOidMap.end()) {
          printf("DeleteFile: Can't find object %lld\n", desc.blockIds[i].oid);
       } else {
@@ -983,7 +987,7 @@ BdfsServer::DeleteFile(const string& path)
    return SUCCESS;
 }
 
-BdfsServer::Status
+   BdfsServer::Status
 BdfsServer::GetFileBlockLocations(const string& path, int64_t start, int64_t len,
       vector<BlockLocation>& locations)
 {
@@ -996,7 +1000,7 @@ void *SCSIMsgThread(void *arg)
    bdfsServer->ProcessSCSIMsgs();
 }
 
-void 
+   void 
 BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
 {
    logFP = stdout;
@@ -1020,7 +1024,7 @@ BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
    }
 }
 
-void
+   void
 BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
 {
    BdfsMsgReply reply;
@@ -1030,7 +1034,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    map<int64_t, FileInfo *>::iterator it = handleMap.find(msgInfo.fileId);
    if (it == handleMap.end()) {
       fprintf(logFP, "BdsServer::HandleMsg: Couldn't find handle %lld\n", 
-              msgInfo.fileId);
+            msgInfo.fileId);
    } else {
       FileInfo *fi = it->second;
 
@@ -1046,7 +1050,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
             fprintf(logFP, "BdsServer::HandleMsg: Read past EOF\n");
          } else if (firstBlock >= fi->desc->blockIds.size()) {
             fprintf(logFP, "Block %d past last block %d\n", 
-                    firstBlock, fi->desc->blockIds.size());
+                  firstBlock, fi->desc->blockIds.size());
          } else {
             reply.status = 0;
             reply.oid = fi->desc->blockIds[firstBlock].oid;
@@ -1057,7 +1061,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
             fprintf(logFP, "BdfsServer::Handle: File not open for appending\n");
          } else if (msgInfo.offset != fi->appendOffset) {
             fprintf(logFP, "BdfsServer::Handle: Not appending at last offset: %lld != %lld\n",
-                    msgInfo.offset, fi->appendOffset);
+                  msgInfo.offset, fi->appendOffset);
          } else if (firstBlock >= fi->appendBlockIds.size()) {
             BdfsBlockNumber blockNum;
             ObjectInfo *obj;
@@ -1098,7 +1102,7 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    }
 }
 
-void
+   void
 BdfsServer::ProcessSCSIMsgs()
 {
    struct BdfsWaitForMsgCDB cdb;

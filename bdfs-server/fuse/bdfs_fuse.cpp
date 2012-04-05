@@ -204,15 +204,23 @@ static int bdfs_release(const char* path, struct fuse_file_info *fi)
 {
    trpc::SocketRpcController controller;
    BdfsProto::CloseRequest closeReq;
+   BdfsProto::FlushRequest flushReq;
    BdfsProto::BdfsResponse resp;
+   int rtn;
 
    printf("Close %d\n", fi->fh);
 
    if (fi->fh) {
+      flushReq.set_filehandle(fi->fh);
+      bs->Flush(&controller, &flushReq, &resp, NULL);
+      if (rtn = checkReply(controller, resp, std::string("Flush")) != true) {
+         return rtn;
+      }
       closeReq.set_filehandle(fi->fh);
       bs->Close(&controller, &closeReq, &resp, NULL);
-      if (checkReply(controller, resp, std::string("Close")) != true) {
+      if (rtn = checkReply(controller, resp, std::string("Close")) != true) {
          printf("close failed");
+         return rtn;
       }
    }
 

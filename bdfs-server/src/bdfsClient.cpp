@@ -230,8 +230,6 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       }
    }
 
-   printf("%lld\n", offset);
-
    flushReq.set_filehandle(handle);
    bs.Flush(&controller, &flushReq, &resp, NULL);
    if (checkReply(controller, resp, std::string("Flush")) != true) {
