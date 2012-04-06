@@ -74,7 +74,9 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
    BdfsProto::GetFileStatusRequest req;
    BdfsProto::BdfsResponse resp;
 
+#ifdef DEBUG
    printf("getattr(%s): %d\n", path, (int)stbuf->st_ino);
+#endif
 
    memset(stbuf, 0, sizeof(struct stat));
    if(strcmp(path, "/") == 0) {
@@ -208,7 +210,9 @@ static int bdfs_release(const char* path, struct fuse_file_info *fi)
    BdfsProto::BdfsResponse resp;
    int rtn;
 
+#ifdef DEBUG
    printf("Close %d\n", fi->fh);
+#endif
 
    if (fi->fh) {
       flushReq.set_filehandle(fi->fh);
@@ -461,8 +465,8 @@ int main(int argc, char *argv[])
 
    fuse_arg[0] = argv[0];
    fuse_arg[1] = argv[argindex];
-   fuse_arg[2] = "-d";
-   fuse_arg[3] = "-s";
+   fuse_arg[2] = "-s";
+   fuse_arg[3] = "-f";
    return fuse_main(4, fuse_arg, &bdfs_oper, NULL);
 
    shutdown(s,SHUT_RDWR);

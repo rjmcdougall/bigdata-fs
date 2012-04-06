@@ -322,15 +322,22 @@ BdfsServer::Status
 BdfsServer::Open(const string& path, FileHandle& handle)
 {
    map<string, FileInfo *>::iterator it;
+   handle = NULL;
+
    it = nameMap.find(path);
    if (it != nameMap.end()) {
       handle = it->second->handle;
-      it->second->refCount++;
+      if (it->second->desc != NULL) {
+         it->second->refCount++;
 #ifdef DEBUG
-      fprintf(logFP, "BdfsServer::Open found a fileinfo in memory: size %d blockSize %d\n",
-            (int)it->second->desc->size, (int)it->second->desc->blockSize);
+         fprintf(logFP, "BdfsServer::Open found a fileinfo in memory: size %d blockSize %d\n",
+               (int)it->second->desc->size, (int)it->second->desc->blockSize);
 #endif
-      return SUCCESS;
+         return SUCCESS;
+      }
+      else {
+        fprintf(logFP, "BdfsServer::Open: null desc in fi\n");
+      }
    }
 
    BdfsDB::FileDescriptor *desc = new BdfsDB::FileDescriptor();
@@ -340,7 +347,9 @@ BdfsServer::Open(const string& path, FileHandle& handle)
       fprintf(logFP, "BdfsServer::Open: size %d blockSize %d\n",
             (int)desc->size, (int)desc->blockSize);
 #endif
-      handle = nextFileHandle++;
+      if (handle == NULL) {
+        handle = nextFileHandle++;
+      }
       FileInfo *fi = new FileInfo(path, handle, desc, desc->blockSize, false);
       nameMap[path] = fi;
       handleMap[handle] = fi;
@@ -769,6 +778,9 @@ BdfsServer::Close(FileHandle handle)
    }
 
    FileInfo *fi = it->second;
+#ifdef DEBUG
+   fprintf(logFP, "BdfsServer::Close refcount %d Path %s\n", fi->refCount, fi->path.c_str());
+#endif
    fi->refCount--;
    if (fi->refCount == 0) {
       handleMap.erase(it);
