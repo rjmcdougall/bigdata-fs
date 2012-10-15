@@ -4,7 +4,7 @@ GFLAGS = -g
 
 OBJS = cassandra_constants.o Cassandra.o BdfsDBImpl.o cassandra_types.o
 
-default: bdfsdb app2
+default: bdfsdb
 
 clean :
 	/bin/rm -f *.o app2 bdfsdb

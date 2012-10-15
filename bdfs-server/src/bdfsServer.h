@@ -54,6 +54,11 @@ class BdfsServer {
          NOT_DIRECTORY,
       };
 
+      enum FileInfoFlags {
+         FILE_INFO_IN_DB = 0x01,
+         FILE_INFO_APPENDING = 0x02
+      };
+
       Status CreateObject(const std::string& objectName, 
             int64_t blockSize, int64_t numBlocks);
       Status CreateFile(const std::string& path, FsPermission permission, bool overwrite,
@@ -83,39 +88,33 @@ class BdfsServer {
       class FileInfo {
          public:
             FileInfo(const std::string& inPath, int64_t inHandle, 
-                  BdfsDB::FileDescriptor *inDesc, int64_t inBlockSize,
-                  bool inAppending) {
+                     BdfsDB::FileDescriptor *inDesc, uint32 flags) {
                path = inPath;
                handle = inHandle;
                desc = inDesc;
-               appending = inAppending;
-               appendOffset = 0;      
                appendBlockOffset = 0;
-               appendBlockIndex = -1;
-               lastWrittenBlockOffset = 0;           
-               blockSize = inBlockSize;
+               appendBlockIndex = 0;
+               lastWrittenBlockOffset = 0;      
+               nextBlockToCommit = desc->blockIds.size();
+               inDB = (bool) (flags & FILE_INFO_IN_DB);
+               appending = (bool) (flags & FILE_INFO_APPENDING);
                refCount = 1;
             }
             ~FileInfo() {
                if (desc != NULL) {
                   delete desc;
                }
-               for (int i = 0; i < appendBlocks.size(); i++) {
-                  delete appendBlocks[i];
-               }
             }
 
             std::string                      path;
             int64_t                          handle;
             BdfsDB::FileDescriptor           *desc;
-            bool                             appending;   
-            int64_t                          appendOffset;
+            bool                             inDB;
+            bool                             appending;
             int                              appendBlockOffset;
             int                              appendBlockIndex;
             int                              lastWrittenBlockOffset;
-            std::vector<BdfsDB::ByteArray *> appendBlocks;      
-            int64_t                          blockSize;
-            std::vector<BdfsDB::BlockId>     appendBlockIds;
+            int                              nextBlockToCommit;
             int                              refCount;
       };
 
@@ -124,16 +123,16 @@ class BdfsServer {
       std::vector<BdfsDB::ObjectListEntry *> bdfsObjectList;
 
       Status NewFile(FileInfo *fi);
-      Status AppendFile(FileInfo *fi);
-      Status NewFileInDB(FileInfo *fi);
-      Status NewFileOnDisk(FileInfo *fi);
+      Status FlushFile(FileInfo *fi);
+      Status FlushFileInDB(FileInfo *fi);
+      Status FlushFileOnDisk(FileInfo *fi);
       Status ReadFromDB(FileInfo *fi, void *buf, int64_t size, int64_t offset,
             int64_t& bytesRead);
       Status ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
             int64_t& bytesRead);
       void BuildObjectList();
       void AddObject(const std::string& name, BdfsObjectId oid);
-      void HandleMsg(BdfsMsgInfo& msgInfo);
+      bool HandleMsg(BdfsMsgInfo& msgInfo);
       void FreeBlockIds(std::vector<BdfsDB::BlockId> &blockIds);
       Status WriteNextBlock(FileInfo *fi);
       BdfsServer::ObjectInfo *SelectAllocationObject(int64_t blockSize);

@@ -1,7 +1,7 @@
 #include <stdio.h>
+#include <sys/types.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/user.h>
 #include <fcntl.h>
@@ -32,6 +32,8 @@
 #include <bdfs_filter3_defs.h>
 
 #include "bdfsServer.h"
+
+static int noCopy = 0;
 
 static int64_t bufferSize = 65536;
 static int64_t blockSize = 65536;
@@ -213,6 +215,12 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
          writeReq.set_buffer((const char *)buf, len);
          bs.Write(&controller, &writeReq, &resp, NULL);
          if (checkReply(controller, resp, std::string("Write")) != true) {
+            goto out;
+         }
+
+         flushReq.set_filehandle(handle);
+         bs.Flush(&controller, &flushReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("Flush")) != true) {
             goto out;
          }
       }
@@ -568,7 +576,7 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    BdfsProto::BdfsResponse resp;
    BdfsProto::ReadRequest readReq;
    void *bufPtr = NULL;   
-
+   bool ipcTest = false;
 
    if (args.size() != 3) {
       fprintf(stderr, "rdperf2 src-file count\n");
@@ -578,12 +586,22 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    const string& srcFile = args[1];
    int count = strtol(args[2].c_str(), NULL, 0);
 
-   openReq.set_name(srcFile);
-   bs.Open(&controller, &openReq, &resp, NULL);
-   int64_t handle = resp.filehandle();
-   if (checkReply(controller, resp, std::string("Open")) != true) {
-      fprintf(stderr, "Open(%s) failed\n", srcFile.c_str());
-      return;
+   int64_t handle;
+   if (srcFile == "None") {
+      if (noCopy) {
+         handle = 999;
+      } else {
+         handle = 0;
+      }
+      // ipcTest = true;
+   } else {
+      openReq.set_name(srcFile);
+      bs.Open(&controller, &openReq, &resp, NULL);
+      handle = resp.filehandle();
+      if (checkReply(controller, resp, std::string("Open")) != true) {
+         fprintf(stderr, "Open(%s) failed\n", srcFile.c_str());
+         return;
+      }
    }
 
    struct timeval tv;
@@ -591,7 +609,7 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    double startTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
 
    if (fastIO) {
-      if (posix_memalign(&bufPtr, PAGE_SIZE, bufferSize) < 0) {
+      if (posix_memalign(&bufPtr, PAGE_SIZE, bufferSize + PAGE_SIZE) < 0) {
          char buf[100];
          fprintf(stderr, "ReadPerf2: posix_memalign failed: %s",
                  strerror_r(errno, buf, sizeof(buf)));
@@ -607,16 +625,35 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
          BdfsRWFileCDB cdb;
          cdb.command = SCSI_CMD_BDFS_READ_FILE;
          cdb.fid = handle;
-         cdb.vsn = 0;
-         p_hdr->dxferp = bufPtr;
-         p_hdr->dxfer_len = bufferSize;
-         p_hdr->dxfer_direction = SG_DXFER_FROM_DEV;
+         if (handle == 0) {
+            cdb.vsn = i;
+         } else {
+            cdb.vsn = 0;
+         }
+         if (ipcTest && i > 0) {
+            p_hdr->dxferp = NULL;
+            p_hdr->dxfer_len = 0;
+            p_hdr->dxfer_direction = SG_DXFER_NONE;
+         } else {
+            // printf("Setting data buffer\n"); fflush(stdout);
+            p_hdr->dxferp = bufPtr;
+            p_hdr->dxfer_len = bufferSize;
+            p_hdr->dxfer_direction = SG_DXFER_FROM_DEV;            
+         }
+
+
          p_hdr->cmdp = (unsigned char*)&cdb;
          p_hdr->cmd_len = sizeof(cdb);
          int status = SCSIIssueCommand(p_hdr, "ReadFile");
          if (status != 0) {
             fprintf(stderr, "SCSIIssueCommand failed with status %d\n", status);
             exit(1);
+         }
+         if (handle == 0) {
+            uint64 *iPtr = (uint64 *)((char *)bufPtr);
+            if (*iPtr != i * BDFS_IO_BLOCK_SIZE) {
+               printf("[%d] %lld != %d\n", i, *iPtr, i * BDFS_IO_BLOCK_SIZE);
+            }
          }
       } else {
          readReq.set_size(bufferSize);
@@ -633,12 +670,15 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    } else {
       gettimeofday(&tv, NULL);
       double endTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+      double seconds = (endTime - startTime) / 1000000;
+      uint64 bytesTransferred = (uint64)bufferSize * count;
 
-      printf("%0.2f seconds for %d reads for %lld bytes\n", 
-             (endTime - startTime) / 1000000, count, bufferSize * count);
+      printf("%0.2f seconds for %d reads for %lld bytes (%0.2f gigabits per second)\n", 
+            seconds, count, bytesTransferred, 
+            (bytesTransferred  * 8.0) / (seconds * 1024 * 1024 * 1024));
    }
 
-   if (handle != 0) {
+   if (handle != 0 && handle != 999) {
       BdfsProto::CloseRequest closeReq;   
       closeReq.set_filehandle(handle);
       bs.Close(&controller, &closeReq, &resp, NULL);
@@ -853,8 +893,8 @@ extern int opterr;
 extern int optreset;
 
 static int port = 0;
-static char *hostName = "localhost";
-static char *devName = "/dev/sdb";
+static const char *hostName = "localhost";
+static const char *devName = "/dev/sdb";
 
 static void
 Usage(char *appName) 
@@ -871,12 +911,13 @@ int parse_options(int argc, char**argv)
       {"fshost", 1, 0, 'h' },
       {"fsport", 1, 0, 'p' },
       { "dev", 1, 0, 'd' },
+      { "nocopy", 1, 0, 'n' },
       {"help",no_argument,0,'H'},      
    };
 
    int option_index = 0;
 
-   while((ch = getopt_long(argc,argv,"h:p:H",long_options,&option_index)) != -1)
+   while((ch = getopt_long(argc,argv,"nd:h:p:H",long_options,&option_index)) != -1)
    {
       switch(ch) {
          default:
@@ -889,6 +930,9 @@ int parse_options(int argc, char**argv)
             break;
          case 'd':
             devName = optarg;
+            break;
+         case 'n':
+            noCopy = 1;
             break;
          case 'H':
             Usage(argv[0]);

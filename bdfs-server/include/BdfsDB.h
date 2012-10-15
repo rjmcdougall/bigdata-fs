@@ -41,18 +41,21 @@ public:
       FileDescriptor() {
          isDirectory = false;
          size = 0;
+         blockSize = 0;
+         dataInDB = false;
       }
       ~FileDescriptor() {
-         for (int i = 0; i < blocks.size(); i++) {
-            delete blocks[i];
+         for (int i = 0; i < blockByteArrays.size(); i++) {
+            delete blockByteArrays[i];
          }
       }
 
       bool                     isDirectory;
+      bool                     dataInDB;
       int64_t                  size;
       int64_t                  blockSize;
       std::vector<BlockId>     blockIds;
-      std::vector<ByteArray *> blocks;
+      std::vector<ByteArray *> blockByteArrays;
    };
 
    class ObjectListEntry {
@@ -81,14 +84,11 @@ public:
    };
 
    virtual void Connect(const std::string& hostName, int port) = 0;
-   virtual void AddFile(const std::string& fileName,
-                        int64_t size,
-                        int64_t blockSize,
-                        const std::vector<BlockId>& blockIds) = 0;
-   virtual void AddFile(const std::string& fileName,
-                        int64_t size,
-                        int64_t blockSize,
-                        const std::vector<ByteArray *>& blocks) = 0;
+   virtual void PutFileWithIds(const std::string& fileName,
+                                 const FileDescriptor *desc,
+                                 int nextBlockToCommit) = 0;
+   virtual void PutFileWithData(const std::string& fileName,
+                                  const FileDescriptor *desc) = 0;
    virtual void AddDirectory(const std::string& fileName) = 0;
    virtual void GetFile(const std::string& fileName, FileDescriptor& desc) = 0;
    virtual void AddObjectMapping(const std::string& objectName, long oid) = 0;

@@ -37,10 +37,8 @@ void BdfsDBImpl::Connect(const string& hostName, int port)
    }
 }
 
-void BdfsDBImpl::AddFile(const string& fileName,
-                            int64_t size,
-                            int64_t blockSize,
-                            const std::vector<BlockId>& blockIds)
+void BdfsDBImpl::PutFileWithIds(const string& fileName, const FileDescriptor *desc,
+                                int nextBlockToCommit)
 {
    try {
       struct timeval tv;
@@ -53,7 +51,7 @@ void BdfsDBImpl::AddFile(const string& fileName,
 
       Column sizeCol;
       sizeCol.name = "size";
-      sizeCol.__set_value(string((const char *)&size, sizeof(size)));
+      sizeCol.__set_value(string((const char *)&desc->size, sizeof(desc->size)));
       sizeCol.__set_timestamp(timestamp);
       ColumnOrSuperColumn sizeCosc;
       sizeCosc.__set_column(sizeCol);
@@ -64,7 +62,8 @@ void BdfsDBImpl::AddFile(const string& fileName,
 
       Column blockSizeCol;
       blockSizeCol.name = "blockSize";
-      blockSizeCol.__set_value(string((const char *)&blockSize, sizeof(blockSize)));
+      blockSizeCol.__set_value(string((const char *)&desc->blockSize, 
+                               sizeof(desc->blockSize)));
       blockSizeCol.__set_timestamp(timestamp);
       ColumnOrSuperColumn blockSizeCosc;
       blockSizeCosc.__set_column(blockSizeCol);
@@ -73,13 +72,13 @@ void BdfsDBImpl::AddFile(const string& fileName,
       blockSizeMut.__set_column_or_supercolumn(blockSizeCosc);
       cols.push_back(blockSizeMut);
 
-      for (int i = 0; i < blockIds.size(); i++) {
+      for (int i = 0; i < desc->blockIds.size(); i++) {
          char buf[20];
          sprintf(buf, "bn_%08x", i);
          Column blockNumCol;
          blockNumCol.name = buf;
          blockNumCol.__set_value(
-            string((const char *)&blockIds[i], sizeof(BlockId))
+            string((const char *)&desc->blockIds[i], sizeof(BlockId))
          );
          blockNumCol.__set_timestamp(timestamp);
          ColumnOrSuperColumn blockNumCosc;
@@ -101,10 +100,7 @@ void BdfsDBImpl::AddFile(const string& fileName,
    }
 }
 
-void BdfsDBImpl::AddFile(const string& fileName,
-                            int64_t size,
-                            int64_t blockSize,
-                            const vector<ByteArray *>& blocks)
+void BdfsDBImpl::PutFileWithData(const string& fileName, const FileDescriptor *desc)
 {
    try {
       struct timeval tv;
@@ -117,7 +113,7 @@ void BdfsDBImpl::AddFile(const string& fileName,
 
       Column sizeCol;
       sizeCol.name = "size";
-      sizeCol.__set_value(string((const char *)&size, sizeof(size)));
+      sizeCol.__set_value(string((const char *)&desc->size, sizeof(desc->size)));
       sizeCol.__set_timestamp(timestamp);
       ColumnOrSuperColumn sizeCosc;
       sizeCosc.__set_column(sizeCol);
@@ -128,7 +124,8 @@ void BdfsDBImpl::AddFile(const string& fileName,
 
       Column blockSizeCol;
       blockSizeCol.name = "blockSize";
-      blockSizeCol.__set_value(string((const char *)&blockSize, sizeof(blockSize)));
+      blockSizeCol.__set_value(string((const char *)&desc->blockSize, 
+                               sizeof(desc->blockSize)));
       blockSizeCol.__set_timestamp(timestamp);
       ColumnOrSuperColumn blockSizeCosc;
       blockSizeCosc.__set_column(blockSizeCol);
@@ -138,20 +135,20 @@ void BdfsDBImpl::AddFile(const string& fileName,
       cols.push_back(blockSizeMut);
 
       int64_t bytesSeen = 0;
-      for (int i = 0; i < blocks.size(); i++) {
+      for (int i = 0; i < desc->blockByteArrays.size(); i++) {
          char buf[20];
          sprintf(buf, "data_%08x", i);
          Column dataCol;
          dataCol.name = buf;
          int len;
-         if (i == blocks.size() - 1) {
-            len = size - bytesSeen;
-            // ASSERT(len <= blocks[i].length);
+         if (i == desc->blockByteArrays.size() - 1) {
+            len = desc->size - bytesSeen;
+            // ASSERT(len <= desc->blockByteArrays[i].length);
          } else {
-            len = blocks[i]->length;
+            len = desc->blockByteArrays[i]->length;
          }
          bytesSeen += len;
-         dataCol.__set_value(string((const char *)blocks[i]->bytes, len));
+         dataCol.__set_value(string((const char *)desc->blockByteArrays[i]->bytes, len));
          dataCol.__set_timestamp(timestamp);
          ColumnOrSuperColumn dataCosc;
          dataCosc.__set_column(dataCol);
@@ -260,12 +257,21 @@ void BdfsDBImpl::GetFile(const string& fileName, BdfsDBImpl::FileDescriptor& des
             } else if (name.compare(0, 5, "data_") == 0) {
                ByteArray *bytes = 
                   new ByteArray(new unsigned char[value.length()], value.length());
-               desc.blocks.push_back(bytes);
+               desc.blockByteArrays.push_back(bytes);
                memcpy(bytes->bytes, value.c_str(), value.length());
             } else {
                fprintf(stderr, "Unexpected column name %s", name.c_str());
             }
          }
+      }
+      if (desc.blockIds.size() > 0) {
+         desc.dataInDB = false;
+         for (int i = 0; i < desc.blockByteArrays.size(); i++) {
+            delete desc.blockByteArrays[i];
+         }
+         desc.blockByteArrays.clear();
+      } else {
+         desc.dataInDB = true;
       }
    } catch (exception& ex) {
       throw ex;

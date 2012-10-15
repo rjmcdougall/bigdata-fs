@@ -103,9 +103,9 @@ Usage(char *appName)
 
 int main(int argc, char**argv)
 {
-   char *hostName = "localhost";
+   const char *hostName = "localhost";
    int port = 9160;
-   char *devName = "/dev/sdb";
+   const char *devName = "/dev/sdb";
    bool fastIO = false;
 
    int optionIndex;

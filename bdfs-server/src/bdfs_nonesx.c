@@ -78,9 +78,8 @@ SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
       BdfsBlockNumber blockNum = ioOffset / obj->blockSize;
       uint32 blockOffset = ioOffset % obj->blockSize;
 
-      if (lseek(obj->fid, 
-                obj->blockDataStartOffset + blockNum * obj->blockSize + blockOffset,
-                SEEK_SET) < 0) {
+      int seekOffset = obj->blockDataStartOffset + blockNum * obj->blockSize + blockOffset;
+      if (lseek(obj->fid, seekOffset, SEEK_SET) < 0) {
          perror("lseek");
          return -1;
       }
@@ -101,7 +100,8 @@ SCSIIssueCommand(struct sg_io_hdr *p_hdr, const char *tag)
          perror("read block");
          return -1;
       } else if (len != p_hdr->dxfer_len) {
-         fprintf(stderr, "Short read of block\n");
+         fprintf(stderr, "Short IO for block %d: %d != %d, curOffset %d\n", 
+                 blockNum, len, p_hdr->dxfer_len, lseek(obj->fid, SEEK_CUR, 0)); 
          return -1;
       } else {
          return 0;

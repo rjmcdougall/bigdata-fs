@@ -112,7 +112,8 @@ void BdfsServiceImpl::Open(::google::protobuf::RpcController* controller,
 
    status = bdfsServer->Open(srcFile, handle);
    if (status != BdfsServer::SUCCESS) {
-      fprintf(stderr, "open(%s) failed with %d\n", srcFile.c_str(), status);
+      fprintf(stderr, "BdfsServiceImpl::Open: Open(%s) failed with %d\n", 
+              srcFile.c_str(), status);
    }
    response->set_filehandle(handle);
    returnstatus->set_code(convert_status(status));
@@ -139,14 +140,14 @@ void BdfsServiceImpl::Read(::google::protobuf::RpcController* controller,
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, request->size()) < 0) {
       char buf[100];
-      fprintf(stderr, "CopyOut: posix_memalign failed: %s",
+      fprintf(stderr, "BdfsServerImpl::Read: posix_memalign failed: %s",
             strerror_r(errno, buf, sizeof(buf)));
       return;
    }
 
    status = bdfsServer->Read(handle, (char *)buf, request->size(), request->offset(), bytesRead);
    if (status != BdfsServer::SUCCESS) {
-      fprintf(stderr, "CopyOut: Read of bdfs file failed with %d\n", status);
+      fprintf(stderr, "BdfsServerImpl::Read: Read of bdfs file failed with %d\n", status);
       goto out;
    }
 

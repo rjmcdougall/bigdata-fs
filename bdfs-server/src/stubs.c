@@ -1,8 +1,11 @@
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <dlfcn.h>
+#include <unistd.h>
 
 #include "vm_basic_types.h"
 #include "vm_basic_asm.h"
@@ -74,6 +77,7 @@ Bdfs_Free(void *ptr)
 VMK_ReturnStatus
 FSS_CloseFile(uint64 fd)
 {
+   printf("FSS_CloseFile %d\n", fd);
    close((int)fd);
    return VMK_OK;
 }
@@ -82,7 +86,7 @@ VMK_ReturnStatus
 FSS_CreateFilePath(const char *filePath, uint32 createFlags,
                    FS_FileAttributes *attrs, void *data, FSS_ObjectID *oid)
 {
-   int fd = open(filePath, O_CREAT | O_WRONLY | O_TRUNC, 0666);
+   int fd = open(filePath, O_CREAT | O_RDWR | O_TRUNC, 0666);
    if (fd < 0) {
       perror(filePath);
       return VMK_BAD_PARAM;
@@ -204,3 +208,64 @@ StubInit(void)
 {
    pthread_mutex_init(&bdfsLock.mutex, NULL);
 }
+
+#ifdef notdef
+
+static void *freeBrk;
+static int inFreeMalloc;
+
+void *malloc(size_t size)
+{
+   static void *(*real_malloc)(size_t);
+   if (real_malloc == NULL) {
+      static int fetchingMalloc = 0;
+      if (fetchingMalloc) {
+         return sbrk(size);
+      }
+
+      fetchingMalloc = 1;
+
+      real_malloc = dlsym(RTLD_NEXT, "malloc");
+
+      fetchingMalloc = 0;
+
+      // freeBrk = sbrk(0);
+      // printf("freeBrk: %p\n", freeBrk);
+   }
+
+   void *result = real_malloc(size);
+   if (!inFreeMalloc) {
+      inFreeMalloc = 1;
+      printf("malloc(%d) => %p\n", size, result);
+      inFreeMalloc = 0;
+   }
+   return result;
+}
+
+void free(void *ptr)
+{
+   static void (*real_free)(void *);
+   if (real_free == NULL) {
+      static int fetchingFree;
+      if (fetchingFree) {
+         write(1, "G\n", 2);
+         return;
+      }
+
+      write(1, "F\n", 2);
+      fetchingFree = 1;
+
+      real_free = dlsym(RTLD_NEXT, "free");
+
+      fetchingFree = 0;
+   }
+
+   if (ptr != NULL && !inFreeMalloc) {
+      inFreeMalloc = 1;
+      printf("free(%p)\n", ptr);
+      inFreeMalloc = 0;
+   }
+   real_free(ptr);
+}
+
+#endif

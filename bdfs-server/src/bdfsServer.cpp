@@ -125,7 +125,7 @@ ReadBlock(BdfsServer::ObjectInfo *obj, BdfsBlockNumber blockNum,
           uint64 offset, void *data, int dataLen)
 {
    if ((offset & (BDFS_IO_BLOCK_SIZE - 1)) != 0) {
-      printf("Invalid offset\n");
+      fprintf(logFP, "Invalid offset\n");
       return 1;
    }
 
@@ -148,7 +148,7 @@ WriteBlock(BdfsServer::ObjectInfo *obj, BdfsBlockNumber blockNum,
            uint64 offset, void *data, int dataLen)
 {
    if ((offset & (BDFS_IO_BLOCK_SIZE - 1)) != 0) {
-      printf("Invalid offset 0x%x\n", offset);
+      fprintf(logFP, "Invalid offset 0x%x\n", offset);
       return 1;
    }
 
@@ -173,7 +173,7 @@ WriteBlockSG(BdfsServer::ObjectInfo *obj, BdfsBlockNumber blockNum,
   //  printf("blockNum %d offset %d len %d\n", (int)blockNum, (int)offset, (int)dataLen);
 
    if ((offset & (BDFS_IO_BLOCK_SIZE - 1)) != 0) {
-      printf("Invalid offset 0x%x\n", offset);
+      fprintf(logFP, "Invalid offset 0x%x\n", offset);
       return 1;
    }
 
@@ -208,7 +208,7 @@ BdfsServer::AddObject(const string& name, BdfsObjectId oid)
 {
    BdfsServer::ObjectInfo *obj = new ObjectInfo;
    if (OpenObject(name, oid, obj) != 0) {
-      printf("Failed to open object %s, %lld\n", name.c_str(), oid);
+      fprintf(logFP, "Failed to open object %s, %lld\n", name.c_str(), oid);
       delete obj;
    } else if (obj->info.blockSize < newFileBlockSize) {
       fprintf(logFP, "BuildObjectList: obj block size too small\n");
@@ -311,7 +311,9 @@ BdfsServer::CreateFile(const string& path, FsPermission permission,
    }
 
    handle = nextFileHandle++;
-   FileInfo *fi = new FileInfo(path, handle, NULL, blockSize, true);
+   BdfsDB::FileDescriptor *desc = new BdfsDB::FileDescriptor();
+   desc->blockSize = blockSize;
+   FileInfo *fi = new FileInfo(path, handle, desc, FILE_INFO_APPENDING);
    nameMap[path] = fi;
    handleMap[handle] = fi;
 
@@ -337,7 +339,7 @@ BdfsServer::Open(const string& path, FileHandle& handle)
               (int)desc->size, (int)desc->blockSize);
 #endif
       handle = nextFileHandle++;
-      FileInfo *fi = new FileInfo(path, handle, desc, desc->blockSize, false);
+      FileInfo *fi = new FileInfo(path, handle, desc, FILE_INFO_IN_DB);
       nameMap[path] = fi;
       handleMap[handle] = fi;
       return SUCCESS;
@@ -361,36 +363,59 @@ BdfsServer::Flush(FileHandle handle)
       fprintf(logFP, "BdsServer::Flush: Couldn't find handle %lld\n", handle);
       return INVALID_HANDLE;
    }
-   FileInfo *fi = it->second;
-
-   if (fi->desc == 0 || fi->desc->size == 0) {
-      return NewFile(fi);
-   } else {
-      return AppendFile(fi);
-   }
+   return FlushFile(it->second);   
 }
 
 BdfsServer::Status 
-BdfsServer::NewFile(FileInfo *fi)
+BdfsServer::FlushFile(FileInfo *fi)
 {
-   if (fi->appendBlockIds.size() == 0 && fi->appendOffset <= minBlockSize / 2) {
-      NewFileInDB(fi);
+   if (fi->desc->size <= minBlockSize / 2) {
+#ifdef DEBUG
+      fprintf(logFP, "FlushFile: InDB\n");
+#endif
+      return FlushFileInDB(fi);
    } else {
-      NewFileOnDisk(fi);
+#ifdef DEBUG
+      fprintf(logFP, "FlushFile: OnDisk\n");
+#endif
+      return FlushFileOnDisk(fi);
    }
 }
 
 BdfsServer::Status
-BdfsServer::NewFileInDB(FileInfo *fi)
+BdfsServer::FlushFileInDB(FileInfo *fi)
 {
    try {
-      bdfsDB->AddFile(fi->path, fi->appendOffset, fi->blockSize, fi->appendBlocks);
+      bdfsDB->PutFileWithData(fi->path, fi->desc);
+      fi->desc->dataInDB = true;
       return SUCCESS;
    } catch (exception& ex) {
-      fprintf(logFP, "AddFile failed\n");
+      fprintf(logFP, "PutFileWithData failed\n");
       return FAILURE;
+   }      
+}
+
+BdfsServer::Status
+BdfsServer::FlushFileOnDisk(FileInfo *fi)
+{
+   BdfsServer::Status status = SUCCESS;
+
+   if (fi->lastWrittenBlockOffset < fi->desc->size) {
+      BdfsServer::Status status = WriteNextBlock(fi);
+      if (status != SUCCESS) {
+         fprintf(logFP, "NewFileOnDisk: Failed to write final block\n");
+         return status;
+      }
    }
 
+   try {
+      bdfsDB->PutFileWithIds(fi->path, fi->desc, fi->nextBlockToCommit);
+      fi->nextBlockToCommit = fi->desc->blockIds.size();
+      return SUCCESS;
+   } catch (exception& ex) {
+      fprintf(logFP, "PutFileWithIds failed\n");
+      return FAILURE;
+   }
 }
 
 void
@@ -405,43 +430,11 @@ BdfsServer::FreeBlockIds(vector<BdfsDB::BlockId> &blockIds)
    blockIds.clear();
 }
 
-BdfsServer::Status
-BdfsServer::NewFileOnDisk(FileInfo *fi)
-{
-   BdfsServer::Status status = SUCCESS;
-
-   if (fi->lastWrittenBlockOffset < fi->appendOffset) {
-      status = WriteNextBlock(fi);
-      if (status != SUCCESS) {
-         fprintf(logFP, "NewFileOnDisk: Failed to write final block\n");
-      }
-   }
-
-   if (status == SUCCESS) {
-      try {
-         bdfsDB->AddFile(fi->path, fi->appendOffset, 
-                         fi->blockSize, fi->appendBlockIds);
-         fi->appendBlockIds.clear();
-      } catch (exception& ex) {
-         fprintf(logFP, "AddFile failed\n");
-         status = FAILURE;
-      }
-   }
-
-   return status;
-}
-
-BdfsServer::Status 
-BdfsServer::AppendFile(FileInfo *fi)
-{
-   return FAILURE;
-}
-
 BdfsServer::Status 
 BdfsServer::Write(FileHandle handle, const void *buf, int64_t size, int64_t offset)
 {
 #ifdef DEBUG
-   fprintf(logFP, "BdfsServer::Write: %lld %d @ %d\n", handle, (int)size, (int)offset);
+   fprintf(logFP, "BdfsServer::Writexx2: %lld %d @ %d\n", handle, (int)size, (int)offset);
 #endif
    Status status;
 
@@ -455,22 +448,22 @@ BdfsServer::Write(FileHandle handle, const void *buf, int64_t size, int64_t offs
    if (!fi->appending) {
       fprintf(logFP, "BdfsServer::Write: File not open for appending\n");
       return PERMISSION_DENIED;
-   } else if (offset != fi->appendOffset) {
+   } else if (offset != fi->desc->size) {
       fprintf(logFP, "BdfsServer::Write: Not appending at last offset\n");
       return INVALID_ARGUMENT;
    }
 
    while(size > 0) {
       if (fi->appendBlockOffset == 0) {
-         if (fi->appendBlocks.size() == fi->appendBlockIndex) {
+         if (fi->desc->blockByteArrays.size() == fi->appendBlockIndex) {
             void *alignedData;
             posix_memalign(&alignedData, PAGE_SIZE, newFileBlockSize);
             BdfsDB::ByteArray *bytes = 
                new BdfsDB::ByteArray((unsigned char *)alignedData, newFileBlockSize);
-            fi->appendBlocks.push_back(bytes);
+            fi->desc->blockByteArrays.push_back(bytes);
          }
       }
-      BdfsDB::ByteArray *data = fi->appendBlocks[fi->appendBlockIndex];
+      BdfsDB::ByteArray *data = fi->desc->blockByteArrays[fi->appendBlockIndex];
       int toCopy;
       if (fi->appendBlockOffset + size > data->length) {
          toCopy = data->length - fi->appendBlockOffset;
@@ -481,11 +474,11 @@ BdfsServer::Write(FileHandle handle, const void *buf, int64_t size, int64_t offs
       memcpy(data->bytes + fi->appendBlockOffset, buf, toCopy);
 
       buf = (char *)buf + toCopy;
-      fi->appendOffset += toCopy;
+      fi->desc->size += toCopy;
       fi->appendBlockOffset += toCopy;
       if (fi->appendBlockOffset == data->length) {
          fi->appendBlockOffset = 0;
-         if (fi->appendOffset - fi->lastWrittenBlockOffset == fi->blockSize) {
+         if ((fi->desc->size % fi->desc->blockSize) == 0) {
             status = WriteNextBlock(fi);
             if (status != SUCCESS) {
                return status;
@@ -529,9 +522,9 @@ BdfsServer::Status
 BdfsServer::AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& blockNum)
 {
    while (true) {
-      obj = SelectAllocationObject(fi->blockSize);
+      obj = SelectAllocationObject(fi->desc->blockSize);
       if (obj == NULL) {
-         fprintf(logFP, "No objects of size %d with free space\n", fi->blockSize);
+         fprintf(logFP, "No objects of size %d with free space\n", fi->desc->blockSize);
          return FAILURE;
       }
       if (::AllocateBlock(obj, &blockNum) != 0) {
@@ -539,7 +532,7 @@ BdfsServer::AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& block
          continue;
       }
       obj->info.freeBlocks--;
-      fi->appendBlockIds.push_back(BdfsDB::BlockId(obj->oid, blockNum));
+      fi->desc->blockIds.push_back(BdfsDB::BlockId(obj->oid, blockNum));
       return SUCCESS;
    }
 }
@@ -547,38 +540,74 @@ BdfsServer::AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& block
 BdfsServer::Status
 BdfsServer::WriteNextBlock(FileInfo *fi)
 {
-   // fprintf(logFP, "WriteNextBlock: Writing block @ %d\n", fi->appendOffset);
+#ifdef DEBUG
+   fprintf(logFP, "WriteNextBlock: Writing block @ %lld\n", fi->desc->size);
+#endif
 
-   int appendBlockCount = fi->appendBlockIndex + 1;
-   if (appendBlockCount * newFileBlockSize > fi->blockSize) {
-      fprintf(logFP, "WriteNextBlock: Too much data\n");
-      abort();
-      return FAILURE;
-   }
+   ASSERT(fi->desc->size != 0);
 
    BdfsBlockNumber blockNum;
-   ObjectInfo *obj;
-   Status status = AllocateBlock(fi, obj, blockNum);
-   if (status != SUCCESS) {
-      return status;
+   ObjectInfo *obj;   
+
+   int64_t blockToWrite = (fi->desc->size - 1) / fi->desc->blockSize;
+#ifdef DEBUG
+   fprintf(logFP, "WriteNextBlock: Writing block %lld/%d lastWrittenBlockOffset %d\n", 
+           blockToWrite, fi->desc->blockIds.size(), fi->lastWrittenBlockOffset);
+#endif
+   if (blockToWrite >= fi->desc->blockIds.size()) {
+      ASSERT(blockToWrite == fi->desc->blockIds.size());
+      Status status = AllocateBlock(fi, obj, blockNum);
+      if (status != SUCCESS) {
+         return status;
+      }
+#ifdef DEBUG
+      fprintf(logFP, "WriteNextBlock: Allocated object block num %d\n", blockNum);
+#endif
+   } else {
+      map<BdfsObjectId, ObjectInfo *>::iterator iter = 
+            bdfsObjectOidMap.find(fi->desc->blockIds[blockToWrite].oid);
+      if (iter == bdfsObjectOidMap.end()) {
+         fprintf(logFP, "BdfsServer::WriteNextBlock: Couldn't find oid\n");
+         return FAILURE;
+      }
+      obj = iter->second;
+      blockNum = fi->desc->blockIds[blockToWrite].blockNum;
+#ifdef DEBUG
+      fprintf(logFP, "WriteNextBlock: Using object block num %d\n", blockNum);
+#endif
    }
 
 #define MAX_SG_PAGES 128
 
-   int sgLen;
-   int maxEntries = MAX_SG_PAGES / (newFileBlockSize / PAGE_SIZE);
-   if (appendBlockCount > maxEntries) {
-      sgLen = maxEntries;
-   } else {
-      sgLen = appendBlockCount;
+   int firstAppendBlockToFlush = 
+      (fi->lastWrittenBlockOffset % fi->desc->blockSize) / newFileBlockSize;
+   int lastAppendBlockToFlush;
+   {
+      int blockOffset = fi->desc->size % fi->desc->blockSize;
+      if (blockOffset == 0) {
+         lastAppendBlockToFlush = fi->desc->blockByteArrays.size() - 1;
+      } else {
+         lastAppendBlockToFlush = (blockOffset - 1) / newFileBlockSize;
+      }
    }
+
+   int maxEntries = MAX_SG_PAGES / (newFileBlockSize / PAGE_SIZE);
+   int sgLen = lastAppendBlockToFlush - firstAppendBlockToFlush + 1;
+   if (sgLen >= maxEntries) {
+      sgLen = maxEntries;
+   } 
    sg_iovec sg[sgLen];
 
-   int blockOffset = 0;
+#ifdef DEBUG
+   fprintf(logFP, "WriteNextBlock: first %d last %d sgLen %d\n",
+           firstAppendBlockToFlush, lastAppendBlockToFlush, sgLen);
+#endif
+   int blockOffset = firstAppendBlockToFlush * newFileBlockSize;
    int sgIndex = 0;
    int sgDataLen = 0;
-   for (int i = 0; i < appendBlockCount; i++) {
-      BdfsDB::ByteArray *data = fi->appendBlocks[i];
+   for (int i = firstAppendBlockToFlush; i <= lastAppendBlockToFlush; i++) {
+      ASSERT(i < fi->desc->blockByteArrays.size());
+      BdfsDB::ByteArray *data = fi->desc->blockByteArrays[i];
       sg[sgIndex].iov_base = data->bytes;
       sg[sgIndex].iov_len = data->length;
       sgIndex++;
@@ -598,7 +627,6 @@ BdfsServer::WriteNextBlock(FileInfo *fi)
          sgDataLen = 0;
       }
    }
-   // fprintf(logFP, "sgIndex=%d sgLen=%d\n", sgIndex, sgLen);
 
    if (sgIndex != 0) {
       if (WriteBlockSG(obj, blockNum, blockOffset, sgDataLen, sg, sgIndex)) {
@@ -610,8 +638,8 @@ BdfsServer::WriteNextBlock(FileInfo *fi)
       }
    }
 
-   ASSERT(blockOffset == fi->blockSize);
-   fi->lastWrittenBlockOffset += fi->blockSize;
+   ASSERT(blockOffset == fi->desc->blockSize);
+   fi->lastWrittenBlockOffset = fi->desc->size;
 
    return SUCCESS;
 }
@@ -642,7 +670,7 @@ BdfsServer::Read(FileHandle handle, void *buf, int64_t size, int64_t offset,
       size = fi->desc->size - offset;
    }
 
-   if (fi->desc->blocks.size() != 0) {
+   if (fi->desc->blockByteArrays.size() != 0) {
       return ReadFromDB(fi, buf, size, offset, bytesRead);
    } else {
       return ReadFromDisk(fi, buf, size, offset, bytesRead);
@@ -654,21 +682,21 @@ BdfsServer::ReadFromDB(FileInfo *fi, void *buf, int64_t size, int64_t offset,
                        int64_t& bytesRead)
 {
    ASSERT(offset + size <= fi->desc->size);
-   if (fi->desc->size == fi->desc->blocks[0]->length) {
+   if (fi->desc->size == fi->desc->blockByteArrays[0]->length) {
       /*
        * This file lives in the first block.
        */
-      memcpy(buf, fi->desc->blocks[0]->bytes + offset, size);
+      memcpy(buf, fi->desc->blockByteArrays[0]->bytes + offset, size);
       bytesRead = size;
       return SUCCESS;
    }
 
-   int blockSize = fi->desc->blocks[0]->length;
+   int blockSize = fi->desc->blockByteArrays[0]->length;
    int blockIndex = offset / blockSize;
    int blockOffset = offset % blockSize;
    while (bytesRead < size) {
-      ASSERT(blockIndex < fi->desc->blocks.size());
-      ASSERT(fi->desc->blocks[blockIndex]->length == blockSize);
+      ASSERT(blockIndex < fi->desc->blockByteArrays.size());
+      ASSERT(fi->desc->blockByteArrays[blockIndex]->length == blockSize);
       int toCopy;
       if (blockOffset + (size - bytesRead) > blockSize) {
          toCopy = blockSize - blockOffset;
@@ -676,8 +704,9 @@ BdfsServer::ReadFromDB(FileInfo *fi, void *buf, int64_t size, int64_t offset,
          toCopy = size - bytesRead;
       }
 
-      memcpy((char *)buf + bytesRead, fi->desc->blocks[blockIndex]->bytes + blockOffset, 
-            toCopy);
+      memcpy((char *)buf + bytesRead, 
+             fi->desc->blockByteArrays[blockIndex]->bytes + blockOffset, 
+             toCopy);
       bytesRead += toCopy;
       blockOffset += toCopy;
       if (blockOffset == blockSize) {
@@ -726,25 +755,34 @@ BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
          blockIndex++;
       }
 
+      int bytesLeft = size - bytesRead;
       int toRead;
-      if (offset + bufSize > fi->desc->size) {
-         toRead = fi->desc->size - offset;
-         toRead = ((toRead + SECTOR_SIZE - 1) / SECTOR_SIZE) * SECTOR_SIZE;
-         ASSERT((toRead & (SECTOR_SIZE - 1)) == 0);
+      if (bufSize > bytesLeft) {
+         toRead = bytesLeft;
       } else {
          toRead = bufSize;
       }
+      if (offset + toRead > fi->desc->size) {
+         toRead = fi->desc->size - offset;
+      }
+      toRead = ((toRead + SECTOR_SIZE - 1) / SECTOR_SIZE) * SECTOR_SIZE;
 
       if (ReadBlock(obj, blockNum, blockOffset, tbuf, toRead) != 0) {
          fprintf(logFP, "cpout: ReadBlock failed");
          return INVALID_ARGUMENT;
       }
 
-      if (offset + toRead > fi->desc->size) {
-         toRead = fi->desc->size - offset;      
+      int toCopy;
+      if (toRead > bytesLeft) {
+         toCopy = bytesLeft;
+      } else {
+         toCopy = toRead;
       }
-      memcpy((char *)buf + bytesRead, tbuf, toRead);
-      bytesRead += toRead;
+      if (offset + toCopy > fi->desc->size) {
+         toCopy = fi->desc->size - offset;      
+      }
+      memcpy((char *)buf + bytesRead, tbuf, toCopy);
+      bytesRead += toCopy;
       blockOffset += toRead;
       if (blockOffset == fi->desc->blockSize) {
          blockOffset = 0;
@@ -769,7 +807,7 @@ BdfsServer::Close(FileHandle handle)
    if (fi->refCount == 0) {
       handleMap.erase(it);
       nameMap.erase(fi->path);
-      FreeBlockIds(fi->appendBlockIds);
+      // FreeBlockIds(fi->appendBlockIds);
       delete fi;
    }
 
@@ -950,11 +988,11 @@ BdfsServer::DeleteFile(const string& path)
       map<BdfsObjectId, ObjectInfo *>::iterator iter = 
             bdfsObjectOidMap.find(desc.blockIds[i].oid);
       if (iter == bdfsObjectOidMap.end()) {
-         printf("DeleteFile: Can't find object %lld\n", desc.blockIds[i].oid);
+         fprintf(logFP, "DeleteFile: Can't find object %lld\n", desc.blockIds[i].oid);
       } else {
          FreeBlock(iter->second, desc.blockIds[i].blockNum);
          iter->second->info.freeBlocks++;
-         printf("DeleteFile: freeBlocks %d\n", iter->second->info.freeBlocks);
+         fprintf(logFP, "DeleteFile: freeBlocks %d\n", iter->second->info.freeBlocks);
       }
    }
 
@@ -1005,12 +1043,60 @@ BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
    }
 }
 
-void
+static void *dataBuffer;
+static int dataBufferLength;
+bool
 BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
 {
    BdfsMsgReply reply;
    reply.msgId = msgInfo.msgId;
    reply.status = 1;
+
+   bool setDataBuffer = false;
+   if (msgInfo.fileId == 0 || msgInfo.fileId == 999) {
+      if (dataBufferLength < msgInfo.length) {
+         if (dataBuffer != NULL) {
+            free(dataBuffer);
+            dataBuffer = NULL;
+         }
+         posix_memalign(&dataBuffer, PAGE_SIZE, msgInfo.length);
+         dataBufferLength = msgInfo.length;
+         setDataBuffer = true;
+      }
+
+      setDataBuffer = true;
+
+      struct BdfsPushDataCDB cdb;
+      cdb.command = SCSI_CMD_BDFS_PUSH_DATA;
+      cdb.msgId = msgInfo.msgId;
+      cdb.status = msgInfo.fileId;
+
+      for (int offset = 0; offset < msgInfo.length; offset += PAGE_SIZE) {
+         *(uint64 *)((char *)dataBuffer + offset) = msgInfo.offset;
+      }
+      if (setDataBuffer) {
+         // printf("Setting data buffer\n"); fflush(stdout);
+         p_hdr->dxfer_len = msgInfo.length;
+         p_hdr->dxferp = dataBuffer;      
+      } else {
+         p_hdr->dxfer_len = 0;
+         p_hdr->dxferp = NULL;
+         p_hdr->dxfer_direction = SG_DXFER_NONE;
+      }
+
+      p_hdr->dxfer_direction = SG_DXFER_TO_DEV;
+      p_hdr->cmdp = (unsigned char *)&cdb;
+      p_hdr->cmd_len = sizeof(cdb);
+      int status = SCSIIssueCommand(p_hdr, "PushData");
+      if (status != 0) {
+         fprintf(logFP, "Couldn't push data\n");
+         return false;
+      } else {
+         // fprintf(logFP, "Pushed reply\n");
+         memcpy(&msgInfo, dataBuffer, sizeof(msgInfo));
+         return true;
+      }
+   }
 
    map<int64_t, FileInfo *>::iterator it = handleMap.find(msgInfo.fileId);
    if (it == handleMap.end()) {
@@ -1019,13 +1105,13 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    } else {
       FileInfo *fi = it->second;
 
-      reply.blockOffset = msgInfo.offset % fi->blockSize;   
-      int firstBlock = msgInfo.offset / fi->blockSize;
-      int lastBlock = (msgInfo.offset + msgInfo.length - 1) / fi->blockSize;
+      reply.blockOffset = msgInfo.offset % fi->desc->blockSize;   
+      int firstBlock = msgInfo.offset / fi->desc->blockSize;
+      int lastBlock = (msgInfo.offset + msgInfo.length - 1) / fi->desc->blockSize;
       if (firstBlock != lastBlock) {
          fprintf(logFP, "HandleMsg: IO crosses blocks\n");
       } else if (msgInfo.isRead) {
-         if (fi->desc->blocks.size() != 0) {
+         if (fi->desc->blockByteArrays.size() != 0) {
             fprintf(logFP, "BdfsServer::HandleMsg: File is in DB\n");
          } else if (msgInfo.offset >= fi->desc->size) {
             fprintf(logFP, "BdsServer::HandleMsg: Read past EOF\n");
@@ -1040,28 +1126,28 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
       } else {
          if (!fi->appending) {
             fprintf(logFP, "BdfsServer::Handle: File not open for appending\n");
-         } else if (msgInfo.offset != fi->appendOffset) {
+         } else if (msgInfo.offset != fi->desc->size) {
             fprintf(logFP, "BdfsServer::Handle: Not appending at last offset: %lld != %lld\n",
-                    msgInfo.offset, fi->appendOffset);
-         } else if (firstBlock >= fi->appendBlockIds.size()) {
+                    msgInfo.offset, fi->desc->size);
+         } else if (firstBlock >= fi->desc->blockIds.size()) {
             BdfsBlockNumber blockNum;
             ObjectInfo *obj;
-            ASSERT(firstBlock == fi->appendBlockIds.size());
+            ASSERT(firstBlock == fi->desc->blockIds.size());
             Status status = AllocateBlock(fi, obj, blockNum);
             if (status == SUCCESS) {
                reply.status = 0;
             } else {
-               ASSERT(firstBlock == fi->appendBlockIds.size() - 1);
+               ASSERT(firstBlock == fi->desc->blockIds.size() - 1);
             }
          } else {
             reply.status = 0;
          }
 
          if (reply.status == 0) {
-            reply.oid = fi->appendBlockIds[firstBlock].oid;
-            reply.blockNum = fi->appendBlockIds[firstBlock].blockNum;               
-            fi->appendOffset += msgInfo.length;
-            fi->lastWrittenBlockOffset = fi->appendOffset;
+            reply.oid = fi->desc->blockIds[firstBlock].oid;
+            reply.blockNum = fi->desc->blockIds[firstBlock].blockNum;               
+            fi->desc->size += msgInfo.length;
+            fi->lastWrittenBlockOffset = fi->desc->size;
          }
       }
    }
@@ -1081,6 +1167,8 @@ BdfsServer::HandleMsg(BdfsMsgInfo& msgInfo)
    } else {
       // fprintf(logFP, "Pushed reply\n");
    }
+
+   return false;
 }
 
 void
@@ -1117,11 +1205,18 @@ BdfsServer::ProcessSCSIMsgs()
 
       int status = SCSIIssueCommand(p_hdr, NULL);
       if (status == 0) {
+         // fprintf(stderr, "WaitForMsg returned msgId %lld fid %lld offset %lld length %lld\n", 
+         //        msgInfo.msgId, msgInfo.fileId, msgInfo.offset, msgInfo.length);
+again:
+         if (HandleMsg(msgInfo)) {
 #ifdef notdef
-         fprintf(stderr, "WaitForMsg returned msgId %lld fid %lld offset %lld length %lld\n", 
-                 msgInfo.msgId, msgInfo.fileId, msgInfo.offset, msgInfo.length);
+            fprintf(stderr, "HandleMsg returned msgId %lld fid %lld offset %lld length %lld\n", 
+                    msgInfo.msgId, msgInfo.fileId, msgInfo.offset, msgInfo.length);
 #endif
-         HandleMsg(msgInfo);
+            goto again;
+         } else {
+            // fprintf(stderr ,"Calling WAIT_FOR_MSG\n");
+         }
       } else {
          // fprintf(stderr, "WaitForMsg failed with %d\n", status);
       }

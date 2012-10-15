@@ -47,6 +47,7 @@ typedef enum BdfsSCSICmd {
    SCSI_CMD_BDFS_WRITE_FILE,              // 0xdd
    SCSI_CMD_BDFS_WAIT_FOR_MSG,            // 0xde
    SCSI_CMD_BDFS_PUSH_REPLY,              // 0xdf
+   SCSI_CMD_BDFS_PUSH_DATA,               // 0xe0
 } BdfsSCSICmd;
 
 typedef enum BdfsStatus {
@@ -253,6 +254,17 @@ struct BdfsPushReplyCDB {
 }
 #include "vmware_pack_end.h"
 BdfsPushReplyCDB;
+
+typedef 
+#include "vmware_pack_begin.h"
+struct BdfsPushDataCDB {
+   uint8 command;
+   uint8 _pad;
+   uint64 msgId;
+   uint32 status;
+}
+#include "vmware_pack_end.h"
+BdfsPushDataCDB;
 
 MY_ASSERTS(BDFS_SIZE_ASSERTS,
    ASSERT_ON_COMPILE(sizeof(BdfsOpenObjectCDB) <= SCSI_MAX_CMD_LEN);

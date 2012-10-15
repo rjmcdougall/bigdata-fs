@@ -23,16 +23,14 @@
 class BdfsDBImpl : public BdfsDB {
 private:
    org::apache::cassandra::CassandraClient *client;
+
+   void AddFileWithIds(const std::string& fileName, const FileDescriptor *desc);
+   void AddFileWithData(const std::string& fileName, const FileDescriptor *desc);
 public:
    void Connect(const std::string& hostName, int port);
-   void AddFile(const std::string& fileName,
-                int64_t size,
-                int64_t blockSize,
-                const std::vector<BlockId>& blockIds);
-   void AddFile(const std::string& fileName,
-                int64_t size,
-                int64_t blockSize,
-                const std::vector<ByteArray *>& blocks);
+   void PutFileWithData(const std::string& fileName, const FileDescriptor *desc);
+   void PutFileWithIds(const std::string& fileName, const FileDescriptor *desc, 
+                       int nextBlockToCommit);
    void AddDirectory(const std::string& fileName);
    void GetFile(const std::string& fileName, FileDescriptor& desc);
    void AddObjectMapping(const std::string& objectName, long oid);
