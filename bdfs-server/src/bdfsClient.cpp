@@ -238,8 +238,6 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       }
    }
 
-   printf("%lld\n", offset);
-
    flushReq.set_filehandle(handle);
    bs.Flush(&controller, &flushReq, &resp, NULL);
    if (checkReply(controller, resp, std::string("Flush")) != true) {
@@ -851,7 +849,7 @@ static Command commands[] = {
 };
 
 
-   static void
+static void
 DoCmd(BdfsProto::BdfsService_Stub& bs, vector<string>& args)
 {
    for (int i = 0; i < sizeof(commands) / sizeof(Command); i++) {
@@ -977,14 +975,10 @@ int main(int argc, char **argv) {
       exit(1);
    }
 
-   // Get a new Connection that uses this socket
    trpc::Connection * cconn = new trpc::Connection(s);
-
-   // Set up the RPC stub
    trpc::SocketRpcChannel channel(cconn);
    BdfsProto::BdfsService_Stub bs(&channel);
 
-   // launch a worker thread that runs the connection
    ClientThread client(cconn);
    pthread_t cthread;
    int ret = pthread_create(&cthread,NULL,start_thread,&client);

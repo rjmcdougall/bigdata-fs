@@ -69,12 +69,14 @@ static int checkReply(trpc::SocketRpcController& controller, BdfsProto::BdfsResp
 
 static int bdfs_getattr(const char *path, struct stat *stbuf)
 {
-   int res = 0;
+   int rtn = 0;
    trpc::SocketRpcController controller;
    BdfsProto::GetFileStatusRequest req;
    BdfsProto::BdfsResponse resp;
 
+#ifdef DEBUG
    printf("getattr(%s): %d\n", path, (int)stbuf->st_ino);
+#endif
 
    memset(stbuf, 0, sizeof(struct stat));
    if(strcmp(path, "/") == 0) {
@@ -83,10 +85,11 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
    } else {
       req.set_name(path);
       bs->GetFileStatus(&controller, &req, &resp, NULL);
-      if (checkReply(controller, resp, std::string("GetFileStatus"))) {
+      if (rtn = checkReply(controller, resp, std::string("GetFileStatus"))) {
          goto out;
       }
       if (resp.statuses_size() != 1) {
+         rtn = -ENOENT;
          goto out;
       }
       const BdfsProto::FileStatus fileStatus = resp.statuses(0);
@@ -102,8 +105,24 @@ static int bdfs_getattr(const char *path, struct stat *stbuf)
 
 out:
 
-   return res;
+   return rtn;
 }
+
+static int bdfs_chown(const char* path, uid_t uid, gid_t gid)
+{
+   return 0;
+}
+
+static int bdfs_utimens(const char* path, const struct timespec ts[2])
+{
+   return 0;
+}
+
+static int bdfs_truncate(const char* path, off_t size)
+{
+   return 0;
+}
+
 
 static int bdfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
       off_t offset, struct fuse_file_info *fi)
@@ -147,6 +166,24 @@ out:
    return 0;
 }
 
+static int bdfs_mkdir(const char *path, mode_t mode)
+{
+
+   trpc::SocketRpcController controller;
+   BdfsProto::MkdirRequest req;
+   BdfsProto::BdfsResponse resp;
+   struct stat st;
+   int rtn;
+   BdfsProto::FsPermission *permission = req.mutable_permission();
+
+   string dir = path;
+   req.set_name(dir);
+   permission->set_perm(0);
+   bs->Mkdir(&controller, &req, &resp, NULL);
+
+   return checkReply(controller, resp, std::string("Mkdir"));
+}
+
 static int bdfs_open(const char *path, struct fuse_file_info *fi)
 {
    trpc::SocketRpcController controller;
@@ -158,6 +195,58 @@ static int bdfs_open(const char *path, struct fuse_file_info *fi)
    openReq.set_name(path);
    bs->Open(&controller, &openReq, &resp, NULL);
    if (rtn = checkReply(controller, resp, std::string("Open"))) {
+      return rtn;
+   }
+   fi->fh = resp.filehandle();
+
+   return 0;
+}
+
+static int bdfs_release(const char* path, struct fuse_file_info *fi)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::CloseRequest closeReq;
+   BdfsProto::FlushRequest flushReq;
+   BdfsProto::BdfsResponse resp;
+   int rtn;
+
+#ifdef DEBUG
+   printf("Close %d\n", fi->fh);
+#endif
+
+   if (fi->fh) {
+      flushReq.set_filehandle(fi->fh);
+      bs->Flush(&controller, &flushReq, &resp, NULL);
+      if (rtn = checkReply(controller, resp, std::string("Flush")) != true) {
+         return rtn;
+      }
+      closeReq.set_filehandle(fi->fh);
+      bs->Close(&controller, &closeReq, &resp, NULL);
+      if (rtn = checkReply(controller, resp, std::string("Close")) != true) {
+         printf("close failed");
+         return rtn;
+      }
+   }
+
+   return 0;
+}
+
+static int bdfs_create(const char *path, mode_t mode, struct fuse_file_info *fi)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::CreateFileRequest createReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReturnStatus status;
+   BdfsProto::FsPermission *permission = createReq.mutable_permission();
+   int rtn;
+
+   createReq.set_name(path);
+   createReq.set_overwrite(true);
+   createReq.set_replication(1);
+   createReq.set_blocksize(65536);
+   permission->set_perm(0);
+   bs->CreateFile(&controller, &createReq, &resp, NULL);
+   if (rtn = checkReply(controller, resp, std::string("Createfile"))) {
       return rtn;
    }
    fi->fh = resp.filehandle();
@@ -206,6 +295,44 @@ static int bdfs_read(const char *path, char *buf, size_t size, off_t offset,
    }
 
    return bytesRead;
+}
+
+
+static int bdfs_write(const char *path, const char *buf, size_t size, off_t offset,
+      struct fuse_file_info *fi)
+{
+   trpc::SocketRpcController controller;
+   BdfsProto::WriteRequest writeReq;
+   BdfsProto::BdfsResponse resp;
+   BdfsProto::ReturnStatus status;
+   string buffer;
+   int rtn;
+   size_t bytesRemaining = size;
+   size_t bytesWritten = 0;
+   size_t trimSize;
+
+   while (bytesRemaining) {
+      trimSize = bytesRemaining;
+      if (trimSize > bufferSize) {
+         trimSize = bufferSize;
+      }
+
+      writeReq.set_filehandle(fi->fh);
+      writeReq.set_size(trimSize);
+      writeReq.set_offset(offset);
+      writeReq.set_buffer((const char *)buf, trimSize);
+      bs->Write(&controller, &writeReq, &resp, NULL);
+      if (rtn = checkReply(controller, resp, std::string("Write"))) {
+         return rtn;
+      }
+
+      bytesWritten += trimSize;
+      offset += trimSize;
+      bytesRemaining -= trimSize;
+      if (bytesRemaining < 0)
+         bytesRemaining = 0;
+   }
+   return bytesWritten;
 }
 
 class ClientThread
@@ -285,9 +412,16 @@ int main(int argc, char *argv[])
    char *fuse_arg[5];
 
    bdfs_oper.getattr	= bdfs_getattr;
+   bdfs_oper.chown	= bdfs_chown;
+   bdfs_oper.utimens	= bdfs_utimens;
+   bdfs_oper.truncate	= bdfs_truncate;
    bdfs_oper.readdir	= bdfs_readdir;
+   bdfs_oper.mkdir      = bdfs_mkdir;
+   bdfs_oper.create     = bdfs_create;
    bdfs_oper.open	= bdfs_open;
    bdfs_oper.read	= bdfs_read;
+   bdfs_oper.write	= bdfs_write;
+   bdfs_oper.release	= bdfs_release;
 
    int argindex = parse_options(argc,argv);
 
@@ -331,8 +465,8 @@ int main(int argc, char *argv[])
 
    fuse_arg[0] = argv[0];
    fuse_arg[1] = argv[argindex];
-   fuse_arg[2] = "-d";
-   fuse_arg[3] = "-s";
+   fuse_arg[2] = "-s";
+   fuse_arg[3] = "-f";
    return fuse_main(4, fuse_arg, &bdfs_oper, NULL);
 
    shutdown(s,SHUT_RDWR);
