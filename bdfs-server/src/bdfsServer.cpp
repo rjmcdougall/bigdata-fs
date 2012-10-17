@@ -8,7 +8,7 @@
 #include <fcntl.h>
 #include <scsi/sg.h>
 #include <errno.h>
-#include <unistd.h>
+#include <unistd.h>     
 #include <sys/time.h>
 #include <pthread.h>
 
@@ -321,7 +321,7 @@ BdfsServer::CreateFile(const string& path, FsPermission permission,
 }
 
 BdfsServer::Status 
-BdfsServer::Open(const string& path, FileHandle& handle)
+BdfsServer::OpenWork(const string& path, FileHandle& handle, bool append, FileInfo*& fi)
 {
    map<string, FileInfo *>::iterator it;
    handle = 0;
@@ -351,7 +351,8 @@ BdfsServer::Open(const string& path, FileHandle& handle)
       if (handle == 0) {
         handle = nextFileHandle++;
       }
-      FileInfo *fi = new FileInfo(path, handle, desc, FILE_INFO_IN_DB);
+      fi = new FileInfo(path, handle, desc, 
+                        append ? (FILE_INFO_IN_DB | FILE_INFO_APPENDING) : FILE_INFO_IN_DB);
       nameMap[path] = fi;
       handleMap[handle] = fi;
       return SUCCESS;
@@ -361,7 +362,111 @@ BdfsServer::Open(const string& path, FileHandle& handle)
    }
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
+BdfsServer::Open(const string& path, FileHandle& handle)
+{
+   FileInfo *fi;
+   return OpenWork(path, handle, false, fi);
+}
+
+BdfsServer::Status 
+BdfsServer::Append(const string& path, FileHandle& handle)
+{
+   FileInfo *fi;
+   Status status = OpenWork(path, handle, true, fi);
+   if (status != SUCCESS) {
+      return status;
+   } 
+
+#ifdef DEBUG
+   fprintf(logFP, "BdfsServer::Append: size %lld blockSize %d byteArray.size() %d\n",
+           fi->desc->size, fi->desc->blockSize, fi->desc->blockByteArrays.size());
+#endif
+
+   if ((fi->desc->size % fi->desc->blockSize) == 0) {
+      return SUCCESS;
+   } else if (fi->desc->blockByteArrays.size() != 0) {
+      if (fi->desc->dataInDB) {
+         /*
+          * The file is stored in the database.  In this case the data for the file
+          * is stored in the byteArrays so all we have to start appending at the
+          * end of the last append block.
+          */
+         fprintf(logFP, "BdfsServer::Append: InDB %lld\n", fi->desc->size);
+         fi->appendBlockOffset = fi->desc->size % newFileBlockSize;
+      } else {
+         /*
+          * The file is stored on disk.  Since the byteArrays exist it means that
+          * the last block of data is already in the byteArrays so we don't need
+          * to do anything.
+          */
+      }
+      return status;
+   }
+
+   /*
+    * Need to setup the byte arrays to the end of the last block of the file.
+    */
+   int64 blockNum = fi->desc->size / fi->desc->blockSize;
+   int lastBlockSize = fi->desc->size % fi->desc->blockSize;
+   int numByteArrays = (lastBlockSize + newFileBlockSize - 1) / newFileBlockSize;
+   for (int i = 0; i < numByteArrays; i++) {
+      void *alignedData;
+      posix_memalign(&alignedData, PAGE_SIZE, newFileBlockSize);
+      BdfsDB::ByteArray *bytes = 
+         new BdfsDB::ByteArray((unsigned char *)alignedData, newFileBlockSize);
+      fi->desc->blockByteArrays.push_back(bytes);
+   }
+   int appendBlockOffset = lastBlockSize % newFileBlockSize;
+
+#ifdef DEBUG
+   fprintf(logFP, "BdfsServer::Append: size %lld blockSize %d blockNum %lld "
+                  "   lastBlockSize %d numBytesArrays %d appendBlockOffset %d\n",
+           fi->desc->size, fi->desc->blockSize, blockNum,
+           lastBlockSize, numByteArrays, appendBlockOffset);
+#endif
+
+   if (appendBlockOffset != 0) {
+      /*
+       * The file stops in the middle of one of the byte array blocks so we need to
+       * read it in.
+       */
+      int appendBlockNum = lastBlockSize / newFileBlockSize;
+      void *data = fi->desc->blockByteArrays[appendBlockNum]->bytes;
+      int64 offset = blockNum * fi->desc->blockSize + appendBlockNum * newFileBlockSize;
+
+#ifdef DEBUG
+      fprintf(logFP, "BdfsServer::Append: appendBlockNum %d, offset %lld\n",
+              appendBlockNum, offset);
+#endif
+
+      int64 bytesRead;
+      status = ReadFromDisk(fi, data, appendBlockOffset, offset, bytesRead);
+      if (status != SUCCESS || bytesRead != appendBlockOffset) {
+         if (status == SUCCESS) {
+            fprintf(logFP, "Short read (%lld != %lld)\n", bytesRead, appendBlockOffset);
+            status = FAILURE;
+         }
+         fi->desc->ClearBlockByteArrays();
+         return status;
+      }
+      fi->appendBlockIndex = appendBlockNum;
+   } else {
+      fi->appendBlockIndex = numByteArrays;
+   }
+   fi->appendBlockOffset = appendBlockOffset;   
+   fi->lastWrittenBlockOffset = lastBlockSize;
+   fi->nextBlockToCommit = blockNum;
+
+#ifdef DEBUG
+   fprintf(logFP, "BdfsServer::Append: appendBlockOffset %d lastWrittenBlockOffset %d "
+                  "   nextBlockToCommit %d\n",
+           fi->appendBlockOffset, fi->lastWrittenBlockOffset, fi->nextBlockToCommit);
+#endif
+   return SUCCESS;
+}
+
+BdfsServer::Status 
 BdfsServer::Flush(FileHandle handle)
 {
    int status = 0;
@@ -415,7 +520,7 @@ BdfsServer::FlushFileOnDisk(FileInfo *fi)
    if (fi->lastWrittenBlockOffset < fi->desc->size) {
       BdfsServer::Status status = WriteNextBlock(fi);
       if (status != SUCCESS) {
-         fprintf(logFP, "NewFileOnDisk: Failed to write final block\n");
+         fprintf(logFP, "FlushFileOnDisk: Failed to write final block\n");
          return status;
       }
    }
@@ -460,9 +565,17 @@ BdfsServer::Write(FileHandle handle, const void *buf, int64_t size, int64_t offs
    if (!fi->appending) {
       fprintf(logFP, "BdfsServer::Write: File not open for appending\n");
       return PERMISSION_DENIED;
-   } else if (offset != fi->desc->size) {
+   }
+
+   if (offset != fi->desc->size) {
+      /*
+       * For appending we should just use the end of the file and not require
+       * an offset.  In fact shouldn't the offset argument should just be removed from
+       * this function since all writes are append mode?
+       */
       fprintf(logFP, "BdfsServer::Write: Not appending at last offset\n");
-      return INVALID_ARGUMENT;
+      offset = fi->desc->size;
+      // return INVALID_ARGUMENT;
    }
 
    while(size > 0) {
@@ -730,7 +843,7 @@ BdfsServer::ReadFromDB(FileInfo *fi, void *buf, int64_t size, int64_t offset,
    return SUCCESS;
 }
 
-   BdfsServer::Status
+BdfsServer::Status
 BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
       int64_t& bytesRead)
 {
@@ -743,6 +856,7 @@ BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
       return INVALID_ARGUMENT;
    }
 
+   bytesRead = 0;
    ObjectInfo *obj = NULL;
    int blockIndex = offset / fi->desc->blockSize;
    int blockOffset = offset % fi->desc->blockSize;
@@ -777,7 +891,7 @@ BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
       if (offset + toRead > fi->desc->size) {
          toRead = fi->desc->size - offset;
       }
-      toRead = ((toRead + SECTOR_SIZE - 1) / SECTOR_SIZE) * SECTOR_SIZE;
+      toRead = ROUNDUP(toRead, SECTOR_SIZE);
 
       if (ReadBlock(obj, blockNum, blockOffset, tbuf, toRead) != 0) {
          fprintf(logFP, "cpout: ReadBlock failed");
@@ -805,7 +919,7 @@ BdfsServer::ReadFromDisk(FileInfo *fi, void *buf, int64_t size, int64_t offset,
    return SUCCESS;
 }
 
-   BdfsServer::Status
+BdfsServer::Status
 BdfsServer::Close(FileHandle handle)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -829,7 +943,7 @@ BdfsServer::Close(FileHandle handle)
    return SUCCESS;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::Mkdir(const string& path, FsPermission permission)
 {
    try {
@@ -865,7 +979,7 @@ BdfsServer::Mkdir(const string& path, FsPermission permission)
    }
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::ListStatus(const string& path, ListStatusResult& result)
 {
    if (path != "/") {
@@ -962,7 +1076,7 @@ BdfsServer::GetFileStatus(const string& path, FileStatus& fileStatus)
    return SUCCESS;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
 {
    map<int64_t, FileInfo *>::iterator it = handleMap.find(handle);
@@ -985,7 +1099,7 @@ BdfsServer::GetFileStatus(FileHandle handle, FileStatus& fileStatus)
    }
 }
 
-   BdfsServer::Status
+BdfsServer::Status
 BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
 {
    map<BdfsObjectId, BdfsServer::ObjectInfo *>::iterator iter;
@@ -997,13 +1111,13 @@ BdfsServer::GetObjectList(vector<ObjectInfo>& objectList)
    return SUCCESS;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::Rename(const string& srcPath, const string& dstPath)
 {
    return FAILURE;
 }
 
-   BdfsServer::Status 
+BdfsServer::Status 
 BdfsServer::DeleteFile(const string& path)
 {
    BdfsDB::FileDescriptor desc;
@@ -1036,7 +1150,7 @@ BdfsServer::DeleteFile(const string& path)
    return SUCCESS;
 }
 
-   BdfsServer::Status
+BdfsServer::Status
 BdfsServer::GetFileBlockLocations(const string& path, int64_t start, int64_t len,
       vector<BlockLocation>& locations)
 {
@@ -1049,7 +1163,7 @@ void *SCSIMsgThread(void *arg)
    bdfsServer->ProcessSCSIMsgs();
 }
 
-   void 
+void 
 BdfsServer::Run(BdfsDB *cf, const char *devName, bool fastIO)
 {
    logFP = stdout;

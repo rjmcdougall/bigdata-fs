@@ -5,6 +5,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <getopt.h>
+#include <errno.h>
 
 #include "connection.h"
 #include "Bdfs_service.h"
@@ -31,30 +32,41 @@ bool setup_listen()
 
    s_listen = socket(PF_INET, SOCK_STREAM, 0);
 
+   int reuse = 1;
+   if (setsockopt(s_listen, SOL_SOCKET,
+                  SO_REUSEADDR, &reuse, sizeof(reuse)) < 0) {
+      perror("SO_REUSEADDR");
+      return false;
+   }
+
+
+   int port = 8000;
    memset(&addr,0,sizeof(struct sockaddr_in));
    addr.sin_family = AF_INET;
-   addr.sin_port = htons(8000);
    addr.sin_addr.s_addr = htonl(INADDR_ANY);
 
-   if(0 != bind(s_listen,(struct sockaddr*)&addr,sizeof(struct sockaddr_in)))
-   {
-      perror("bind");
-      return false;
+   while (1) {
+      addr.sin_port = htons(port);   
+      if (bind(s_listen,(struct sockaddr*)&addr,sizeof(struct sockaddr_in)) == 0) {
+         break;
+      } else {
+         fprintf(stderr, "Bind to port %d failed: %s\n", port, strerror(errno));
+      }
+      port++;
    }   
 
-   if(0 != listen(s_listen, 10)) {
+   if(listen(s_listen, 10) != 0) {
       perror("listen");
       return false;
    }   
 
    sa_size = sizeof(struct sockaddr_in);
-   if(0 != getsockname(s_listen,(struct sockaddr*)&addr,&sa_size))
-   {
+   if(getsockname(s_listen,(struct sockaddr*)&addr,&sa_size) != 0) {
       perror("getsockname");
       return false;
    }
 
-   printf("bdfs_server listening on port %d\n",ntohs(addr.sin_port));
+   printf("bdfs_server listening on port %d\n", ntohs(addr.sin_port));
 
    return true;
 }

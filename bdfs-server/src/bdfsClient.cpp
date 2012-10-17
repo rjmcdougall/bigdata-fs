@@ -128,37 +128,35 @@ out:
    free(buf);
 }
 
-static void
-CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+static bool
+CopyInWork(BdfsProto::BdfsService_Stub& bs, 
+           const string& srcFile,
+           const string& dstFile,
+           bool append,
+           int64_t *fileHandlePtr)
 {
+   bool status = false;
+   string buffer;
+   int64_t offset = 0;
+   int64_t handle = 0;
    struct timeval tv;
    uint64 lastTime, curTime;
    trpc::SocketRpcController controller;
-   BdfsProto::CreateFileRequest createReq;
    BdfsProto::BdfsResponse resp;
    BdfsProto::WriteRequest writeReq;
    BdfsProto::FlushRequest flushReq;
    BdfsProto::CloseRequest closeReq;
-   BdfsProto::FsPermission *permission = createReq.mutable_permission();
 
-   string buffer;
-   int64_t offset = 0;
-   int64_t handle = 0;
-
-   if (args.size() != 3) {
-      fprintf(stderr, "cpin src-file dest-file\n");
-      return;
+   if (fileHandlePtr != NULL) {
+      handle = *fileHandlePtr;
    }
-
-   const string& srcFile = args[1];
-   const string& dstFile = args[2];
 
    void *buf;
    if (posix_memalign(&buf, PAGE_SIZE, bufferSize) < 0) {
       char errBuf[100];
       fprintf(stderr, "CopyIn: posix_memalign failed: %s",
             strerror_r(errno, errBuf, sizeof(errBuf)));
-      return;
+      return false;
    }
 
    int fd = open(srcFile.c_str(), O_RDONLY);
@@ -167,17 +165,31 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       goto out;
    }
 
-   createReq.set_name(dstFile);
-   createReq.set_overwrite(false);
-   createReq.set_replication(1);
-   createReq.set_blocksize(blockSize);
-   permission->set_perm(0);
-   bs.CreateFile(&controller, &createReq, &resp, NULL);
-   if (checkReply(controller, resp, std::string("CreateFile")) != true) {
-      goto out;
+   if (handle == 0) {
+      if (append) {
+         BdfsProto::AppendRequest appendReq;   
+         appendReq.set_name(dstFile);
+         bs.Append(&controller, &appendReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("Append")) != true) {
+            goto out;
+         }
+      } else {
+         BdfsProto::CreateFileRequest createReq;
+         BdfsProto::FsPermission *permission = createReq.mutable_permission();      
+         createReq.set_name(dstFile);
+         createReq.set_overwrite(false);
+         createReq.set_replication(1);
+         createReq.set_blocksize(blockSize);
+         permission->set_perm(0);
+         bs.CreateFile(&controller, &createReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("CreateFile")) != true) {
+            goto out;
+         }
+      }
+   
+      handle = resp.filehandle();
    }
 
-   handle = resp.filehandle();
    writeReq.set_filehandle(handle);
 
    gettimeofday(&tv, NULL);
@@ -244,6 +256,13 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       goto out;
    }
 
+   status = true;
+
+   if (fileHandlePtr != NULL) {
+      *fileHandlePtr = handle;
+      handle = 0;
+   }
+
 out:
    if (handle != 0) {
       closeReq.set_filehandle(handle);
@@ -254,6 +273,48 @@ out:
       close(fd);
    }
    free(buf);
+
+   return status;
+}
+
+static void
+CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+   if (args.size() != 3) {
+      fprintf(stderr, "cpin src-file dest-file\n");
+      return;
+   }
+
+   CopyInWork(bs, args[1], args[2], NULL, false);
+}
+
+static void
+Append(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
+{
+
+   if (args.size() != 4) {
+      fprintf(stderr, "append src-file dest-file count\n");
+      return;
+   }
+
+   int count = strtol(args[3].c_str(), NULL, 0);
+   int64_t fileHandle = 0;
+   for (int i = 0; i < count; i++) {
+      if (!CopyInWork(bs, args[1], args[2], true, &fileHandle)) {
+         fprintf(stderr, "CopyInWork failed on interation %d\n", i);
+         break;
+      }
+   }
+
+   if (fileHandle != 0) {
+      trpc::SocketRpcController controller;
+      BdfsProto::CloseRequest closeReq;
+      BdfsProto::BdfsResponse resp;
+
+      closeReq.set_filehandle(fileHandle);
+      bs.Close(&controller, &closeReq, &resp, NULL);
+      checkReply(controller, resp, std::string("Close"));
+   }
 }
 
 static void
@@ -833,6 +894,7 @@ static Command commands[] = {
    { "cat", Cat }, 
    { "cpin", CopyIn },
    { "cpout", CopyOut },
+   { "append", Append },
    { "ls", List }, 
    { "rm", Remove },
    { "mkdir", MkDir },

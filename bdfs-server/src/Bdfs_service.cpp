@@ -122,6 +122,29 @@ void BdfsServiceImpl::Open(::google::protobuf::RpcController* controller,
       done->Run();
 }
 
+void BdfsServiceImpl::Append(::google::protobuf::RpcController* controller,
+                             const ::BdfsProto::AppendRequest* request,
+                             ::BdfsProto::BdfsResponse* response,
+                             ::google::protobuf::Closure* done)
+{
+   BdfsServer::FileHandle handle = 0;
+   const string& srcFile = request->name();
+   BdfsServer::Status status = BdfsServer::SUCCESS;
+   BdfsProto::ReturnStatus *returnstatus = response->mutable_status();
+
+   status = bdfsServer->Append(srcFile, handle);
+   if (status != BdfsServer::SUCCESS) {
+      fprintf(stderr, "BdfsServiceImpl::Append: Append(%s) failed with %d\n", 
+              srcFile.c_str(), status);
+   }
+   response->set_filehandle(handle);
+   returnstatus->set_code(convert_status(status));
+
+   if (done) {
+      done->Run();
+   }
+}
+
 void BdfsServiceImpl::Read(::google::protobuf::RpcController* controller,
       const ::BdfsProto::ReadRequest* request,
       ::BdfsProto::BdfsResponse* response,

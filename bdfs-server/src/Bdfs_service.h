@@ -29,6 +29,11 @@ namespace BdfsProto {
                ::BdfsProto::BdfsResponse* response,
                ::google::protobuf::Closure* done);
 
+         virtual void Append(::google::protobuf::RpcController* controller,
+               const ::BdfsProto::AppendRequest* request,
+               ::BdfsProto::BdfsResponse* response,
+               ::google::protobuf::Closure* done);
+
          virtual void Read(::google::protobuf::RpcController* controller,
                const ::BdfsProto::ReadRequest* request,
                ::BdfsProto::BdfsResponse* response,

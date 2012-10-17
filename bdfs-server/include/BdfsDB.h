@@ -45,9 +45,15 @@ public:
          dataInDB = false;
       }
       ~FileDescriptor() {
+         ClearBlockByteArrays();
+      }
+
+      void ClearBlockByteArrays()
+      {
          for (int i = 0; i < blockByteArrays.size(); i++) {
             delete blockByteArrays[i];
          }
+         blockByteArrays.clear();
       }
 
       bool                     isDirectory;

@@ -64,6 +64,7 @@ class BdfsServer {
       Status CreateFile(const std::string& path, FsPermission permission, bool overwrite,
             int replication, int64_t blockSize, FileHandle& handle);
       Status Open(const std::string& path, FileHandle& handle);
+      Status Append(const std::string& path, FileHandle& handle);      
       Status Flush(FileHandle handle);
       Status Close(FileHandle handle);
       Status Write(FileHandle handle, const void *buf, int64_t size, int64_t offset);
@@ -122,7 +123,8 @@ class BdfsServer {
       std::map<int64_t, FileInfo *> handleMap;
       std::vector<BdfsDB::ObjectListEntry *> bdfsObjectList;
 
-      Status NewFile(FileInfo *fi);
+      Status OpenWork(const std::string& path, FileHandle& handle, bool append,
+                      FileInfo*& fi);
       Status FlushFile(FileInfo *fi);
       Status FlushFileInDB(FileInfo *fi);
       Status FlushFileOnDisk(FileInfo *fi);

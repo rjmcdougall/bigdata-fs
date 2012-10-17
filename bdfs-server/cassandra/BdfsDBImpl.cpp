@@ -265,10 +265,7 @@ void BdfsDBImpl::GetFile(const string& fileName, BdfsDBImpl::FileDescriptor& des
       }
       if (desc.blockIds.size() > 0) {
          desc.dataInDB = false;
-         for (int i = 0; i < desc.blockByteArrays.size(); i++) {
-            delete desc.blockByteArrays[i];
-         }
-         desc.blockByteArrays.clear();
+         desc.ClearBlockByteArrays();
       } else {
          desc.dataInDB = true;
       }

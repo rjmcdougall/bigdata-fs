@@ -366,7 +366,7 @@ extern int opterr;
 extern int optreset;
 
 static int port;
-static char *hostName = "localhost";
+static const char *hostName = "localhost";
 
 static void Usage(char *appName)
 {
@@ -465,8 +465,8 @@ int main(int argc, char *argv[])
 
    fuse_arg[0] = argv[0];
    fuse_arg[1] = argv[argindex];
-   fuse_arg[2] = "-s";
-   fuse_arg[3] = "-f";
+   fuse_arg[2] = (char *)"-s";
+   fuse_arg[3] = (char *)"-f";
    return fuse_main(4, fuse_arg, &bdfs_oper, NULL);
 
    shutdown(s,SHUT_RDWR);
