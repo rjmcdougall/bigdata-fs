@@ -1,3 +1,5 @@
+create keyspace BDFS;
+use BDFS;
 drop column family Directory;
 create column family Directory with comparator = UTF8Type;
 assume Directory keys as utf8;

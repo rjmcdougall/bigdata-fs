@@ -414,7 +414,9 @@ void BdfsDBImpl::GetFileList(vector<string>& fileList)
                predicate, keyRange, ConsistencyLevel::ONE);
 
          rowsReturned = keySlices.size();
-         if (rowsReturned < rowCount) {
+         if (rowsReturned == 0) {
+            break;
+         } else if (rowsReturned < rowCount) {
             lastRecord = true;
          }
 

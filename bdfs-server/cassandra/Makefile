@@ -1,7 +1,7 @@
 INCLUDES=-I ../thrift/src -I ../thrift/gen-cpp -I ../include
 
-#GFLAGS = -g
-GFLAGS = -O2
+GFLAGS = -g
+#GFLAGS = -O2
 
 OBJS = cassandra_constants.o Cassandra.o BdfsDBImpl.o cassandra_types.o
 
