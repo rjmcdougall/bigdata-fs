@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<configuration>
+<property>
+  <name>fs.bdfs.block.size</name>
+  <value>4000</value>
+  <description>Block size to use when reading files using the skynet
+  filesystem (skynet: URIs).</description>
+</property>
+
+<property>
+  <name>fs.bdfs.buffer.dir</name>
+  <value>/home/hduser/</value>
+  <description>Determines where on the local filesystem the skynet filesystem
+  should store files before sending them to skynet
+  (or after retrieving them from skynet).
+  </description>
+</property>
+
+<property>
+  <name>fs.default.name</name>
+  <value>bdfs:///</value>
+  <description>The name of the default file system.  A URI whose
+  scheme and authority determine the FileSystem implementation.  The
+  uri's scheme determines the config property (fs.SCHEME.impl) naming
+  the FileSystem implementation class.  The uri's authority is used to
+  determine the host, port, etc. for a filesystem.</description>
+</property>
+
+<property>
+  <name>fs.bdfs.impl</name>
+  <value>org.apache.hadoop.fs.bdfs.BdfsNewFileSystem</value>
+  <description>The FileSystem for skynet: uris.</description>
+</property>
+
+</configuration>
