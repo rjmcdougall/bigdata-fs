@@ -28,6 +28,7 @@ Bdfs.pb.o : proto/Bdfs.pb.cc
 proto/Bdfs.pb.cc proto/Bdfs.pb.h: proto/Bdfs.proto
 	@echo + generating protocol buffers
 	protoc --cpp_out=. $^
+	protoc --java_out=. $^
 
 dumpobj : dumpobj.o $(NON_ESX_OBJ)
 	cc -o dumpobj dumpobj.o $(NON_ESX_OBJ) -ldl

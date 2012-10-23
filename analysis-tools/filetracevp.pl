@@ -2,7 +2,7 @@
 
 # linuxvm$ cp /proc/kallsyms /tmp
 # linuxvm$ scp /proc/kallsyms fusion:
-# fusion$ vprobe -s kallsyms path_to_vm.vmx linux64-2.6-preload.emt ubuntu-amd64-offsets.emt strace-linux-common.emt linux64.emt
+# fusion$ vprobe -s kallsyms path_to_vm.vmx linux64-2.6-preload.emt ubuntu-amd64-offsets.emt strace-linux-common.emt strace-linux64.emt
 
 my %fds;
 my %offsets;
@@ -211,6 +211,17 @@ foreach my $line (@trace_lines) {
                         print "$procname,$pid,$tid,$ppid,$syscall,$size,$bytes,$offset,$lat,$fd1,$path1,$fd2,$path2\n";
                 }
         }
+# java/19543/19621/4084 socket(10, 1, 0) = 73 <0>
+        if ($syscall =~ m/socket/) {
+                $params = $line;
+                if ($params =~ s/^[A-z\/0-9]+[ ]+[a-z]+\(([0-9]+), ([0-9]+).* = ([0-9]+) <(.*)>\n/\1,\2,\3,\4/) {
+                        ($domain, $type, $fd1, $lat) = split(',', $params);
+                        $path1 = $fds{$pid, $fd1} = "socket";
+                        print "$procname,$pid,$tid,$ppid,$syscall,$size,$bytes,$offset,$lat,$fd1,$path1,$fd2,$path2\n";
+                }
+        }
+
+
 # java/4962/4544/1 accept(62, ...) = 0
 # 9881  accept(62,  <unfinished ...>
                 if ($syscall =~ m/accept/) {
