@@ -32,6 +32,7 @@ int
     NR_futex,
     NR_statfs,
     NR_close,
+    NR_unlink,
     NR_dup,
     NR_dup2,
     NR_prctl;
@@ -67,6 +68,10 @@ handle_syscall(
     } else if(syscall_num == NR_stat) { 
         path = guestloadstr(sys_arg0);
         syscall_name = "stat";
+        sprintf(syscall_args, "\"%s\", %x", path, sys_arg1);
+    } else if(syscall_num == NR_unlink) { 
+        path = guestloadstr(sys_arg0);
+        syscall_name = "unlink";
         sprintf(syscall_args, "\"%s\", %x", path, sys_arg1);
     } else if(syscall_num == NR_statfs) { 
         syscall_name = "statfs";

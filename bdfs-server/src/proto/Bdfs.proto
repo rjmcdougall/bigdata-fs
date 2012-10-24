@@ -1,5 +1,6 @@
 package BdfsProto;
 option cc_generic_services = true;
+option java_generic_services = true;
 
 service BdfsService
 {

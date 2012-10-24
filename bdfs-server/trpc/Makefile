@@ -12,7 +12,7 @@ ifndef DEBUG
 CXXFLAGS       += -O2
 endif
 TARG            = libtrpc.so
-V               = @
+#V               = @
 
 .DEFAULT_GOAL := all
 
@@ -43,6 +43,7 @@ DEPS =\
 $(PROTO_CC) $(PROTO_H): $(PROTO)
 	@echo + generating protocol buffers
 	$(V)$(PROTOC) --cpp_out=. $^
+	$(V)$(PROTOC) --java_out=proto $^
 
 proto/%.o:proto/%.cc
 	@echo + cc -c $(CXXFLAGS) $(INCLUDE) -o $@ $<

@@ -32,6 +32,7 @@ GUEST:ENTER:system_call {
     NR_fork = 57;
     NR_vfork = 58;
     NR_execve = 59;
+    NR_unlink = 87;
     NR_chmod = 90;
     NR_statfs = 137;
     NR_exit_group = 231;

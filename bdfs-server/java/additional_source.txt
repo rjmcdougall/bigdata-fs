@@ -1,0 +1,7 @@
+From under /usr/local/hadoop/hadoop-0.20.204.0/src
+
+core
+examples
+hdfs
+mapred
+tools
