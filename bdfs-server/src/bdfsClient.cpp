@@ -229,12 +229,6 @@ CopyInWork(BdfsProto::BdfsService_Stub& bs,
          if (checkReply(controller, resp, std::string("Write")) != true) {
             goto out;
          }
-
-         flushReq.set_filehandle(handle);
-         bs.Flush(&controller, &flushReq, &resp, NULL);
-         if (checkReply(controller, resp, std::string("Flush")) != true) {
-            goto out;
-         }
       }
 
       offset += len;
@@ -285,7 +279,7 @@ CopyIn(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       return;
    }
 
-   CopyInWork(bs, args[1], args[2], NULL, false);
+   CopyInWork(bs, args[1], args[2], false, NULL);
 }
 
 static void
@@ -485,22 +479,18 @@ List(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 
    req.set_name(dir);
    bs.ListStatus(&controller, &req, &resp, NULL);
-   if (checkReply(controller, resp, std::string("ListStatus")) != true) {
-      goto out;
-   }
-
-   for (int i = 0; i < resp.statuses_size(); i++) {
-      const BdfsProto::FileStatus fileStatus = resp.statuses(i);
-      if (fileStatus.isdirectory()) {
-         printf("%-20s DIR\n", fileStatus.name().c_str());
-      } else {
-         printf("%-20s %lld %lld\n", 
-               fileStatus.name().c_str(), fileStatus.size(), 
-               fileStatus.blocksize());
+   if (checkReply(controller, resp, std::string("ListStatus")) == true) {
+      for (int i = 0; i < resp.statuses_size(); i++) {
+         const BdfsProto::FileStatus fileStatus = resp.statuses(i);
+         if (fileStatus.isdirectory()) {
+            printf("%-20s DIR\n", fileStatus.name().c_str());
+         } else {
+            printf("%-20s %lld %lld\n", 
+                  fileStatus.name().c_str(), fileStatus.size(), 
+                  fileStatus.blocksize());
+         }
       }
    }
-out:
-   ;
 }
 
 static void
@@ -575,13 +565,21 @@ ReadPerf(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
    int64_t offset = 0;
    double startTime = 0;
    double endTime = 0;
+   double seconds;
+   uint64 bytesTransferred;
 
-   if (args.size() != 2) {
-      fprintf(stderr, "rdperf src-file\n");
+
+   if (args.size() < 2) {
+      fprintf(stderr, "rdperf src-file [count]\n");
       return;
    }
 
    const string& srcFile = args[1];
+
+   int count = 1;
+   if (args.size() == 3) {
+      count = strtol(args[2].c_str(), NULL, 0);
+   }
 
    openReq.set_name(srcFile);
    bs.Open(&controller, &openReq, &resp, NULL);
@@ -590,34 +588,40 @@ ReadPerf(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
       goto out;
    }
 
+   readReq.set_filehandle(handle);
+
    struct timeval tv;
    gettimeofday(&tv, NULL);
    startTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
 
-   readReq.set_filehandle(handle);
-   offset = 0;
-   while (1) {
-      int64_t bytesRead;
-      readReq.set_size(bufferSize);
-      readReq.set_offset(offset);
-      bs.Read(&controller, &readReq, &resp, NULL);
-      if (checkReply(controller, resp, std::string("Read")) != true) {
-         goto out;
+   for (int i = 0; i < count; i++) {
+      offset = 0;
+      while (1) {
+         int64_t bytesRead;
+         readReq.set_size(bufferSize);
+         readReq.set_offset(offset);
+         bs.Read(&controller, &readReq, &resp, NULL);
+         if (checkReply(controller, resp, std::string("Read")) != true) {
+            goto out;
+         }
+   
+         buffer = resp.buffer();
+         bytesRead = buffer.size();
+         if (bytesRead == 0) {
+            break;
+         }
+         offset += bytesRead;
       }
-
-      buffer = resp.buffer();
-      bytesRead = buffer.size();
-      if (bytesRead == 0) {
-         break;
-      }
-      offset += bytesRead;
    }
 
    gettimeofday(&tv, NULL);
    endTime = tv.tv_sec * 1000000.0 + tv.tv_usec;
+   seconds = (endTime - startTime) / 1000000;
+   bytesTransferred = (uint64)offset * count;
 
-   printf("%0.2f seconds to read %d bytes\n", (endTime - startTime) / 1000000, 
-          offset);
+   printf("%0.2f seconds for %d reads for %lld bytes (%0.2f gigabits per second)\n", 
+         seconds, count, bytesTransferred, 
+         (bytesTransferred  * 8.0) / (seconds * 1000 * 1000 * 1000));
 
 out:
    if (handle != 0) {
@@ -734,7 +738,7 @@ ReadPerf2(BdfsProto::BdfsService_Stub& bs, const vector<string>& args)
 
       printf("%0.2f seconds for %d reads for %lld bytes (%0.2f gigabits per second)\n", 
             seconds, count, bytesTransferred, 
-            (bytesTransferred  * 8.0) / (seconds * 1024 * 1024 * 1024));
+            (bytesTransferred  * 8.0) / (seconds * 1000 * 1000 * 1000));
    }
 
    if (handle != 0 && handle != 999) {

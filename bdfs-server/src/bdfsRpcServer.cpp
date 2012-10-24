@@ -71,11 +71,22 @@ bool setup_listen()
    return true;
 }
 
+static BdfsProto::BdfsServiceImpl server;
+
+void *ServerThread(void *arg)
+{
+   bdfsServer->ThreadInit();
+   trpc::Connection *conn = (trpc::Connection *)arg;
+   conn->runEventLoop();
+   delete conn;
+   bdfsServer->ThreadCleanup();
+   return NULL;
+}
+
 void serve()
 {
    struct sockaddr_in ca;
-   trpc::Connection * conn;
-   BdfsProto::BdfsServiceImpl server;
+   trpc::Connection *conn;
 
    while (true) {
       socklen_t ca_sz = sizeof(struct sockaddr_in);
@@ -84,17 +95,21 @@ void serve()
          perror("accept");
          return;
       }
-   
-      // shutdown(s_listen,SHUT_RDWR);
-      // close(s_listen);
-      // s_listen = -1;
 
       conn = new trpc::Connection(s_client);
       conn->setService(&server);
       server.SetBdfsServer(bdfsServer);
-      conn->runEventLoop();
 
-      delete conn;
+      pthread_t thread;
+      if (pthread_create(&thread, NULL, ServerThread, conn) < 0) {
+         perror("pthread_create");
+         exit(1);
+      }
+
+      // shutdown(s_listen,SHUT_RDWR);
+      // close(s_listen);
+      // s_listen = -1;
+
    }
 }
 

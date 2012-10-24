@@ -10,6 +10,9 @@ using namespace org::apache::cassandra;
 using namespace apache::thrift::transport;
 using namespace apache::thrift::protocol;
 
+const int BdfsDB::FileDescriptor::byteArrayChunkSize = 8192;
+const int BdfsDB::FileDescriptor::byteArrayAlignmentSize = 512;
+
 BdfsDB *BdfsDB::_instance;
 
 BdfsDB *BdfsDB::GetInstance()
@@ -254,9 +257,12 @@ void BdfsDBImpl::GetFile(const string& fileName, BdfsDBImpl::FileDescriptor& des
                desc.blockIds.push_back(BlockId(*((int64_t *)value.c_str()),
                         *((int64_t *)(value.c_str() + 8))));
             } else if (name.compare(0, 5, "data_") == 0) {
-               ByteArray *bytes = 
-                  new ByteArray(new unsigned char[value.length()], value.length());
-               desc.blockByteArrays.push_back(bytes);
+               if (value.length() > FileDescriptor::byteArrayChunkSize) {
+                  fprintf(stderr, "Block byte array of size %d in DB > chunk size %d\n",
+                          value.length(), FileDescriptor::byteArrayChunkSize);
+                  throw Exception("ByteArray element too large");
+               }
+               ByteArray *bytes = desc.AppendBlockByteArray();
                memcpy(bytes->bytes, value.c_str(), value.length());
             } else {
                fprintf(stderr, "Unexpected column name %s", name.c_str());
@@ -451,4 +457,14 @@ void BdfsDBImpl::DeleteFile(string path)
    } catch (exception& ex) {
       throw ex;
    }
+}
+
+BdfsDB::ByteArray *
+BdfsDB::FileDescriptor::AppendBlockByteArray()
+{
+   void *alignedData;
+   posix_memalign(&alignedData, byteArrayAlignmentSize, byteArrayChunkSize);
+   ByteArray *bytes = new ByteArray((unsigned char *)alignedData, byteArrayChunkSize);
+   blockByteArrays.push_back(bytes);
+   return bytes;
 }

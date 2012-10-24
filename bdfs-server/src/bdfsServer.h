@@ -52,39 +52,13 @@ class BdfsServer {
          INVALID_HANDLE,
          INVALID_ARGUMENT,
          NOT_DIRECTORY,
+         WRITE_CONFLICT,
       };
 
       enum FileInfoFlags {
          FILE_INFO_IN_DB = 0x01,
          FILE_INFO_APPENDING = 0x02
       };
-
-      Status CreateObject(const std::string& objectName, 
-            int64_t blockSize, int64_t numBlocks);
-      Status CreateFile(const std::string& path, FsPermission permission, bool overwrite,
-            int replication, int64_t blockSize, FileHandle& handle);
-      Status Open(const std::string& path, FileHandle& handle);
-      Status Append(const std::string& path, FileHandle& handle);      
-      Status Flush(FileHandle handle);
-      Status Close(FileHandle handle);
-      Status Write(FileHandle handle, const void *buf, int64_t size, int64_t offset);
-      Status Read(FileHandle handle, void *buf, int64_t size, int64_t offset, 
-            int64_t& bytesRead);
-      Status Mkdir(const std::string& path, FsPermission permission);
-      Status ListStatus(const std::string& path, ListStatusResult& statusList);
-      Status GetFileStatus(FileHandle handle, FileStatus& fileStatus);
-      Status GetFileStatus(const std::string& path, FileStatus& fileStatus);
-      Status Rename(const std::string& srcPath, const std::string& dstPath);
-      Status DeleteFile(const std::string& path);
-      Status GetFileBlockLocations(const std::string& path, int64_t start, int64_t len,
-            std::vector<BlockLocation>& locations);
-      Status GetObjectList(std::vector<ObjectInfo>& objectList);
-      void Run(BdfsDB *db, const char *devName, bool fastIO);
-      void ProcessSCSIMsgs();
-   private:
-      static const int newFileBlockSize;
-
-      BdfsDB *bdfsDB;
 
       class FileInfo {
          public:
@@ -118,11 +92,44 @@ class BdfsServer {
             int                              nextBlockToCommit;
             int                              refCount;
       };
+      Status CreateObject(const std::string& objectName, 
+            int64_t blockSize, int64_t numBlocks);
+      Status CreateFile(const std::string& path, FsPermission permission, bool overwrite,
+            int replication, int64_t blockSize, FileHandle& handle);
+      Status Open(const std::string& path, FileHandle& handle);
+      Status Append(const std::string& path, FileHandle& handle);      
+      Status Flush(FileHandle handle);
+      Status Close(FileHandle handle);
+      Status Write(FileHandle handle, const void *buf, int64_t size, int64_t offset);
+      Status Read(FileHandle handle, void *buf, int64_t size, int64_t offset, 
+            int64_t& bytesRead);
+      Status Mkdir(const std::string& path, FsPermission permission);
+      Status ListStatus(const std::string& path, ListStatusResult& statusList);
+      Status GetFileStatus(FileHandle handle, FileStatus& fileStatus);
+      Status GetFileStatus(const std::string& path, FileStatus& fileStatus);
+      Status Rename(const std::string& srcPath, const std::string& dstPath);
+      Status DeleteFile(const std::string& path);
+      Status GetFileBlockLocations(const std::string& path, int64_t start, int64_t len,
+            std::vector<BlockLocation>& locations);
+      Status GetObjectList(std::vector<ObjectInfo>& objectList);
+      void Run(BdfsDB *db, const char *devName, bool fastIO);
+      void ThreadInit();
+      void ThreadCleanup();
+      void ProcessSCSIMsgs();
+   private:
+      static const int newFileBlockSize;
+
+      int64_t minBlockSize, maxBlockSize;
+      BdfsDB *bdfsDB;
+
+      std::map<BdfsObjectId, ObjectInfo *> oidToObjectMap;;
+      std::map<int64_t, std::vector<ObjectInfo *> > objectSizeMap;
 
       std::map<std::string, FileInfo *> nameMap;
       std::map<int64_t, FileInfo *> handleMap;
       std::vector<BdfsDB::ObjectListEntry *> bdfsObjectList;
 
+      FileInfo *Lookup(const std::string& path);
       Status OpenWork(const std::string& path, FileHandle& handle, bool append,
                       FileInfo*& fi);
       Status FlushFile(FileInfo *fi);
@@ -140,6 +147,9 @@ class BdfsServer {
       BdfsServer::ObjectInfo *SelectAllocationObject(int64_t blockSize);
       void ReportAllocationError(ObjectInfo *obj);
       Status AllocateBlock(FileInfo *fi, ObjectInfo*& obj, BdfsBlockNumber& blockNum);
+      void DecRefCount(FileInfo *fi);
+      ObjectInfo *LookupOid(BdfsObjectId oid);
+
 };
 
 #endif

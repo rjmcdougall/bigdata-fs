@@ -38,6 +38,9 @@ public:
 
    class FileDescriptor {
    public:
+      static const int byteArrayChunkSize;
+      static const int byteArrayAlignmentSize;
+
       FileDescriptor() {
          isDirectory = false;
          size = 0;
@@ -55,6 +58,8 @@ public:
          }
          blockByteArrays.clear();
       }
+
+      ByteArray *AppendBlockByteArray();
 
       bool                     isDirectory;
       bool                     dataInDB;
