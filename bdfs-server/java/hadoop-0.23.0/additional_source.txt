@@ -1,0 +1,67 @@
+Suggested folder name : hadoop-common
+Location to include source : /usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-common-project/hadoop-common/src/main/java
+
+Suggested folder name : resources
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-common-project/hadoop-common/src/main/resources
+
+Suggested folder name : hadoop-yarn-api
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-api/src/main/java
+
+Suggested folder name : hadoop-mapreduce-client-shuffle
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-shuffle/src/main/java
+
+Suggested folder name : hadoop-mapreduce-client-jobclient
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-jobclient/src/main/java
+
+Suggested folder name : hadoop-mapreduce-client-hs
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-hs/src/main/java
+
+Suggested folder name : hadoop-mapreduce-client-core
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-core/src/main/java
+
+Suggested folder name : hadoop-mapreduce-client-app
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-app/src/main/java
+
+Suggested folder name : hadoop-auth
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-common-project/hadoop-auth/src/main/java
+
+Suggested folder name : hadoop-annotations
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-common-project/hadoop-annotations/src/main/java
+
+Suggested folder name : hadoop-hdfs
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-hdfs-project/hadoop-hdfs/src/main/java
+
+Suggested folder name : hadoop-mapreduce
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/src/java
+
+Suggested folder name : BdfsSrc
+Location to include source :/home/hduser/software/eclipse/workspace/Bdfs-Hadoop-23/BdfsSrc
+
+Suggested folder name : hadoop-examples
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/src/examples
+
+Suggested folder name : hadoop-mapreduce-client-common
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-common/src/main/java
+
+Suggested folder name : hadoop-yarn-applications-distributedshell
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-applications/hadoop-yarn-applications-distributedshell/src/main/java
+
+Suggested folder name : hadoop-yarn-common
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-common/src/main/java
+
+Suggested folder name : hadoop-yarn-server-common
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-server/hadoop-yarn-server-common/src/main/java
+
+Suggested folder name : hadoop-yarn-server-nodemanager
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-server/hadoop-yarn-server-nodemanager/src/main/java
+
+Suggested folder name : hadoop-yarn-server-resourcemanager
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-server/hadoop-yarn-server-resourcemanager/src/main/java
+
+Suggested folder name : hadoop-yarn-server-tests
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-server/hadoop-yarn-server-tests/src/test/java
+
+Suggested folder name : hadoop-yarn-server-web-proxy
+Location to include source :/usr/local/hadoop/hadoop-0.23.0/src/hadoop-0.23.0-src/hadoop-mapreduce-project/hadoop-yarn/hadoop-yarn-server/hadoop-yarn-server-web-proxy/src/main/java
+
+

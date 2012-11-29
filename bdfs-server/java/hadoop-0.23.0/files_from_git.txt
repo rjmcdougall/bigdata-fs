@@ -1,0 +1,16 @@
+File : BdfsNewFileSystem.java
+Dest folder (in eclipse) : hadoop-common
+Path : org/apache/hadoop/fs/bdfs/
+
+File : core-site.xml
+Dest folder (in eclipse) : resources
+Path : <toplevel>
+
+File : WordCount.java
+Dest folder (in eclipse) : hadoop-examples
+Path : org/apache/hadoop/examples/
+
+File : mapred-site.xml 
+Dest folder (in eclipse) : hadoop-mapreduce
+Path : <toplevel>
+
